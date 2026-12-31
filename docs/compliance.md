@@ -22,15 +22,23 @@ Imagens, vídeos e fontes não são baixados.
 
 ## Situação por portal
 
-**Nenhum portal está liberado.** A tabela resume a checagem de 17/11/2026, que não foi refeita.
-Antes de ativar uma fonte, releia os termos e registre aqui a data e a conclusão.
+**Só o InfoJobs está liberado.** A tabela resume a checagem de 17/11/2026; depois dela, só os termos
+do InfoJobs foram revistos. Antes de ativar outra fonte, releia os termos e registre aqui a data e a
+conclusão.
 
 | Portal | Termos de uso, segundo a checagem | Acesso | Liberado |
 |---|---|---|---|
 | Vagas.com | Proíbem coleta automatizada em massa sem autorização | Navegador | Não: exige autorização |
-| InfoJobs | Restringem uso comercial dos dados | Requisição simples | Pendente |
+| InfoJobs | Restringem uso comercial dos dados | Requisição simples | Sim: revisado em 31/12/2026 |
 | Catho | Restringem reprodução de conteúdo sem autorização | Requisição simples | Pendente |
 | Gupy | Sem cláusula específica encontrada | Navegador | Pendente |
+
+### InfoJobs, 31/12/2026
+
+- O responsável pelo projeto revisou os termos de uso e decidiu manter a coleta diária.
+- Uma busca na internet não encontrou API pública nem feed oficial do InfoJobs Brasil.
+- O portal [developer.infojobs.net](https://developer.infojobs.net/) oferece uma API com busca de vagas
+  e exige o cadastro do aplicativo. As páginas lidas não informam se ela cobre o Brasil.
 
 ## Como verificar o robots.txt de cada portal
 

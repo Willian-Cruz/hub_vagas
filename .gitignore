@@ -31,12 +31,6 @@ logs/
 .pytest_cache/
 .coverage
 htmlcov/
-test-results/
-playwright-report/
-
-# Local data
-data/raw/
-data/exports/
 
 # Debug
 debug_*.html

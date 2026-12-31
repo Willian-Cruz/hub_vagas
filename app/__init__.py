@@ -1,4 +1,4 @@
-"""Hub Vagas — Pacote de aplicação para coleta e transformação de vagas.
+"""Hub Vagas — coleta vagas em portais e grava o dado bruto no PostgreSQL.
 
 Após instalação em modo editável (`pip install -e .`), os módulos podem ser
 importados sem ajustes manuais de sys.path:

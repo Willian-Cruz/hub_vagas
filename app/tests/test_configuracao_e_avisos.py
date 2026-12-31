@@ -61,7 +61,7 @@ def test_main_sem_configuracao_explica_e_sai_com_1(capsys):
     assert "DATABASE_URL" in capsys.readouterr().err
 
 
-def test_aviso_pelo_webhook(monkeypatch, portal):
+def test_aviso_pelo_webhook(monkeypatch):
     enviados = []
 
     def post(url, json, timeout):

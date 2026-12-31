@@ -10,6 +10,12 @@ O código antigo continua no git, no commit `293ad19`. Exemplo:
 git show 293ad19:dbt/macros/normalize_job_fields.sql
 ```
 
+Os documentos das camadas antigas também estão nesse commit. Os que ainda podem ajudar:
+
+- `docs/operations/observabilidade.md`: limites de campos vazios, queda de volume e atraso, e validações de salário;
+- `docs/architecture/medallion_layers.md`: lista dos indicadores que existiam;
+- `docs/data_dictionary/contracts.md`: colunas da Silver.
+
 ---
 
 ## 1. Erros encontrados e como evitá-los

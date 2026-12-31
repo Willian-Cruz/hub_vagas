@@ -18,6 +18,7 @@ e este projeto adota versionamento semântico ([SemVer](https://semver.org/)).
 ### Removido
 - dbt, Bronze, Silver, Gold, exportação para Excel, agendador interno e scripts do Windows.
 - Coleta da página de detalhe do Vagas.com, que nunca funcionou.
+- Documentos que descreviam só a arquitetura antiga.
 
 ---
 

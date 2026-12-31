@@ -1,36 +1,117 @@
-"""
-conftest.py — configuração global do pytest.
+"""Base dos testes: ambiente limpo, portal falso local e banco de teste."""
+import os
+import tempfile
+import threading
+from collections import defaultdict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-Por que este arquivo existe?
------------------------------
-Vários módulos do projeto importam `database.connection` no nível de módulo
-(fora de funções), o que faz o SQLAlchemy tentar conectar ao PostgreSQL
-assim que o arquivo é carregado — antes mesmo de qualquer teste rodar.
-Pior: `settings.py` levanta RuntimeError se não houver DATABASE_URL/DB_*
-configurados, o que aconteceria de cara em CI sem um .env.
+# Antes de importar o app, para os testes não escreverem em logs/.
+os.environ["HUB_VAGAS_LOG_DIR"] = tempfile.mkdtemp(prefix="hub_vagas_logs_")
 
-Nos testes unitários não temos banco disponível, então interceptamos
-essa importação aqui, antes que qualquer arquivo de teste seja coletado.
+import pytest
+from sqlalchemy import create_engine, text
 
-Importante: NÃO mockamos `database.models`. O módulo só contém
-`base = declarative_base()` — é seguro importar de verdade, não abre
-nenhuma conexão. Mocká-lo como um MagicMock() quebra silenciosamente
-qualquer teste que use as classes reais (Job, Technology), porque
-herdar de um MagicMock() não produz uma classe funcional em Python.
+from app.scrapers.cliente import ClienteColeta
+from infra.migrate import executar as migrar
 
-O conftest.py é executado pelo pytest antes de tudo, garantindo que
-o mock esteja no lugar certo na hora certa.
-"""
-import sys
-from unittest.mock import MagicMock
+FIXTURES = Path(__file__).parent / "fixtures"
+VARIAVEIS = (
+    "DATABASE_URL", "DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME", "DB_SSLMODE",
+    "FONTES_ATIVAS", "MAX_PAGINAS_POR_FONTE", "NOTIFICACAO_WEBHOOK_URL", "SMTP_HOST",
+    "HEALTHCHECK_URL", "BACKUP_DIR",
+)
 
-# ── Mock de database.connection ──────────────────────────────────────────────
-# Substitui o módulo inteiro por um objeto fake.
-# Qualquer `from database.connection import engine` ou
-# `from database.connection import SessionLocal` receberá o mock.
-_mock_connection = MagicMock()
-_mock_connection.engine = MagicMock()
-_mock_connection.SessionLocal = MagicMock()
-_mock_connection.ensure_local_database_exists = MagicMock(return_value=False)
 
-sys.modules["database.connection"] = _mock_connection
+@pytest.fixture(autouse=True)
+def ambiente_limpo(monkeypatch):
+    """O .env de quem roda os testes não pode influenciar nem ser usado por eles."""
+    for variavel in VARIAVEIS:
+        monkeypatch.delenv(variavel, raising=False)
+
+
+class PortalFalso:
+    """Servidor HTTP local. Cada caminho responde em ordem; a última resposta se repete."""
+
+    def __init__(self):
+        self.respostas = defaultdict(deque)
+        self.pedidos: list[tuple[str, str]] = []  # (caminho com parâmetros, User-Agent)
+        portal = self
+
+        class Tratador(BaseHTTPRequestHandler):
+            def do_GET(self):
+                portal.pedidos.append((self.path, self.headers.get("User-Agent")))
+                fila = portal.respostas.get(self.path)
+                if not fila:
+                    status, corpo, cabecalhos = 404, "", {}
+                else:
+                    status, corpo, cabecalhos = fila.popleft() if len(fila) > 1 else fila[0]
+                conteudo = corpo.encode()
+                self.send_response(status)
+                for nome, valor in {
+                    "Content-Type": "text/html; charset=utf-8", **cabecalhos
+                }.items():
+                    self.send_header(nome, valor)
+                self.send_header("Content-Length", str(len(conteudo)))
+                self.end_headers()
+                self.wfile.write(conteudo)
+
+            def log_message(self, *_args):
+                pass
+
+        self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), Tratador)
+        self.url = f"http://127.0.0.1:{self.servidor.server_port}"
+        threading.Thread(target=self.servidor.serve_forever, args=(0.01,), daemon=True).start()
+
+    def responder(self, caminho: str, corpo: str = "", status: int = 200, **cabecalhos) -> None:
+        nomes = {nome.replace("_", "-"): valor for nome, valor in cabecalhos.items()}
+        self.respostas[caminho].append((status, corpo, nomes))
+
+    def caminhos(self) -> list[str]:
+        """Pedidos recebidos, sem o robots.txt."""
+        return [caminho for caminho, _ in self.pedidos if caminho != "/robots.txt"]
+
+
+@pytest.fixture
+def portal():
+    falso = PortalFalso()
+    yield falso
+    falso.servidor.shutdown()
+    falso.servidor.server_close()
+
+
+@pytest.fixture
+def esperas():
+    """Esperas pedidas pelo cliente, em segundos. Nos testes ninguém espera de verdade."""
+    return []
+
+
+@pytest.fixture
+def cliente(esperas):
+    with ClienteColeta(dormir=esperas.append) as novo:
+        yield novo
+
+
+@pytest.fixture(scope="session")
+def engine_de_teste():
+    url = os.getenv("HUB_VAGAS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("defina HUB_VAGAS_TEST_DATABASE_URL com um banco só para testes")
+    engine = create_engine(url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def banco_vazio(engine_de_teste):
+    """Banco sem nenhuma migração aplicada."""
+    with engine_de_teste.begin() as conexao:
+        conexao.execute(text("DROP SCHEMA IF EXISTS raw CASCADE"))
+        conexao.execute(text("DROP TABLE IF EXISTS public.schema_migrations"))
+    return engine_de_teste
+
+
+@pytest.fixture
+def banco(banco_vazio):
+    assert migrar(banco_vazio) == 0
+    return banco_vazio

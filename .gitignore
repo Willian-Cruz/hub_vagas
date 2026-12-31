@@ -4,11 +4,7 @@
 # Python cache
 __pycache__/
 *.py[cod]
-
-# dbt build artifacts
-dbt/target/
-dbt/dbt_packages/
-dbt/logs/
+*.egg-info/
 
 # Virtual environments
 .venv/
@@ -25,6 +21,8 @@ desktop.ini
 
 # Logs and temp
 *.log
+*.log.*
+logs/
 *.tmp
 *.bak
 *.swp
@@ -33,21 +31,11 @@ desktop.ini
 .pytest_cache/
 .coverage
 htmlcov/
-test-results/
-playwright-report/
-
-# Local data
-data/raw/
-data/exports/
 
 # Debug
 debug_*.html
 debug_*.png
 *.patch
-
-# dbt profiles (gerado dinamicamente)
-dbt/profiles.yml
-dbt/.user.yml
 
 # ── Segurança: credenciais e segredos (nunca versionar) ─────────────────────
 .env

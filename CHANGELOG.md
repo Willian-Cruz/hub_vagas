@@ -7,6 +7,21 @@ e este projeto adota versionamento semântico ([SemVer](https://semver.org/)).
 
 ---
 
+## [Não lançado]
+
+### Alterado
+- A raw passa a gravar cada campo em TEXT, com o HTML do card, uma linha por visita.
+- Um cliente único acessa os portais: robô identificado, `robots.txt`, intervalo e parada em bloqueio.
+- Nenhuma fonte é coletada sem estar em `FONTES_ATIVAS`.
+- `migrate.py --verificar` não grava mais no banco.
+
+### Removido
+- dbt, Bronze, Silver, Gold, exportação para Excel, agendador interno e scripts do Windows.
+- Coleta da página de detalhe do Vagas.com, que nunca funcionou.
+- Documentos que descreviam só a arquitetura antiga.
+
+---
+
 ## [1.0.0] — 2026-11-18
 
 ### Adicionado

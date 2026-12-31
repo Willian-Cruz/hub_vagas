@@ -1,3 +1,5 @@
+> **Substituída** pela [decisão 0003](0003-recomecar-pela-raw.md).
+
 # ADR 0001 — `jobs` como raw: `raw_payload`, `first_seen_at`, `last_seen_at`
 
 ## Contexto

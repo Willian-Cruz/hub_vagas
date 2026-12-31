@@ -1,3 +1,5 @@
+> **Substituída** pela [decisão 0003](0003-recomecar-pela-raw.md).
+
 # ADR-001 — Organização das camadas de dados
 
 ## Contexto

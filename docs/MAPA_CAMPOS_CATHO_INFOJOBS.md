@@ -1,3 +1,6 @@
+> **Documento da arquitetura anterior**, removida em 31/12/2026. Será revisto no item 3.3 do plano.
+> Para o estado atual, veja o [README](../README.md).
+
 # Mapa de campos — Catho e InfoJobs (cards da listagem)
 
 > Base: páginas completas salvas em 11/11/2026 (20 vagas por portal; Catho: "analista de dados"; InfoJobs: "analista de dados em São Paulo"). Valores conferidos à mão no HTML.

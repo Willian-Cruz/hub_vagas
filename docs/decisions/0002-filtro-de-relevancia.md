@@ -1,3 +1,5 @@
+> **Substituída** pela [decisão 0003](0003-recomecar-pela-raw.md).
+
 # ADR 0002 — Destino do filtro de relevância (Opção A: salvar tudo, Silver filtra)
 
 ## Contexto

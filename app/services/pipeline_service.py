@@ -1,582 +1,180 @@
-"""
-PipelineService — orquestra APENAS a ingestão de dados: coleta e raw layer `jobs`.
-
-Responsabilidades:
-    1. Coleta vagas via CollectorService (todos os scrapers)
-    2. Grava vagas na tabela raw `jobs` (dedup por link / origem+id_externo)
-    3. Registra status de cada fonte em bronze.scrape_runs para monitoramento
-    4. Registra início, fim, duração e erros no log
-    5. Trava contra execução simultânea (pg_try_advisory_lock)
-    6. Notificação de falha (webhook/e-mail) quando a execução não coletar vagas
-
-Por que separar do main.py?
-    O main.py se torna apenas um ponto de entrada manual.
-    O SchedulerService chama PipelineService.executar() no horário agendado.
-    Testes podem chamar PipelineService.executar() de forma controlada.
-
-Arquitetura medallion decoupled:
-    - Raw (tabela jobs): scrape direto, dedup básica por link/origem+id_externo
-    - Bronze (dbt): snapshot imutável a partir da raw (append-only)
-    - Silver (dbt): normalização, deduplicação avançada a partir do Bronze
-    - Gold (dbt): marts analíticos a partir do Silver
-    - Consumo: Gold → Excel / Power BI
-
-A transformação é responsabilidade separada, executada via `python app/transform.py`.
-"""
-import time
+"""Orquestra a coleta: cada fonte ativa é coletada e gravada na raw em sequência."""
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 
-from app.database.connection import engine
-from app.notifier import (
-    alertar_persistencia_raw_erros,
-    enviar_falha,
+from app.config.settings import (
+    ConfiguracaoInvalida,
+    fontes_configuradas,
+    max_paginas_por_fonte,
 )
-from app.repositories.bronze_repository import BronzeRepository
-from app.repositories.job_repository import DUPLICADA, REVISADA, SALVA, JobRepository
-from app.scrapers.base_scraper import ScrapeStatus
-from app.services.collector_service import CollectorService
-from app.utils.logger import get_logger, log_event
+from app.notifier import notificar
+from app.repositories.raw_repository import Execucao, RawRepository
+from app.scrapers import SCRAPERS
+from app.scrapers.base_scraper import BaseScraper, ScrapeResult, ScrapeStatus
+from app.scrapers.cliente import ClienteColeta
+from app.services.bloqueio_service import bloqueado_ate, motivo_para_pular
+from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Chave fixa do advisory lock (inteiro de 64 bits). Apenas uma execução por vez.
+# Chave fixa da trava do PostgreSQL que impede duas coletas ao mesmo tempo.
 ADVISORY_LOCK_KEY = 1794880335682
+PULADA = "pulada"
+REATIVADA = "reativada"
+
+
+class ColetaEmAndamento(RuntimeError):
+    """Outra execução já está coletando."""
+
+
+@dataclass(slots=True)
+class Resumo:
+    run_id: UUID
+    execucoes: list[Execucao] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        """sucesso: nenhuma fonte teve problema. falha: nenhuma trouxe vagas. parcial: o resto."""
+        boas = (ScrapeStatus.SUCESSO, ScrapeStatus.VAZIO)
+        if self.execucoes and all(e.status in boas for e in self.execucoes):
+            return "sucesso"
+        return "parcial" if any(e.vagas for e in self.execucoes) else "falha"
+
+    def __str__(self) -> str:
+        linhas = [f"Coleta {self.run_id}: {self.status}"]
+        for e in self.execucoes:
+            detalhe = f" | {e.erro}" if e.erro else ""
+            linhas.append(f"- {e.fonte}: {e.status}, {e.vagas} vaga(s){detalhe}")
+        return "\n".join(linhas)
+
+
+def fontes_ativas() -> list[type[BaseScraper]]:
+    nomes = fontes_configuradas()
+    if not nomes:
+        raise ConfiguracaoInvalida(
+            "Nenhuma fonte ativa. Defina FONTES_ATIVAS no .env com uma ou mais de: "
+            f"{', '.join(SCRAPERS)}."
+        )
+    # Sem repetição: a mesma fonte duas vezes violaria a chave de raw.execucoes.
+    return list(dict.fromkeys(buscar_fonte(nome) for nome in nomes))
+
+
+def buscar_fonte(nome: str) -> type[BaseScraper]:
+    for fonte, scraper in SCRAPERS.items():
+        if fonte.casefold() == nome.casefold():
+            return scraper
+    raise ConfiguracaoInvalida(f"Fonte desconhecida: {nome}. Opções: {', '.join(SCRAPERS)}.")
+
+
+@contextmanager
+def trava_de_execucao(engine: Engine) -> Iterator[None]:
+    """A trava pertence à conexão, que fica aberta durante toda a coleta.
+
+    Se o processo morrer, o PostgreSQL encerra a conexão e libera a trava.
+    """
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conexao:
+        chave = {"chave": ADVISORY_LOCK_KEY}
+        if not conexao.execute(text("SELECT pg_try_advisory_lock(:chave)"), chave).scalar_one():
+            raise ColetaEmAndamento("Outra coleta já está em andamento.")
+        try:
+            yield
+        finally:
+            conexao.execute(text("SELECT pg_advisory_unlock(:chave)"), chave)
 
 
 class PipelineService:
+    def __init__(self, engine: Engine, criar_cliente=ClienteColeta):
+        self._engine = engine
+        self._repositorio = RawRepository(engine)
+        self._criar_cliente = criar_cliente
 
-    @staticmethod
-    def _adquirir_travar_execucao():
-        """Tenta adquirir o advisory lock do PostgreSQL.
+    def executar(self) -> Resumo:
+        """Coleta as fontes ativas. A falha de uma não interrompe as outras."""
+        fontes = fontes_ativas()
+        max_paginas = max_paginas_por_fonte()
+        with trava_de_execucao(self._engine):
+            if not self._repositorio.esquema_existe():
+                raise ConfiguracaoInvalida(
+                    "As tabelas da raw não existem. Rode antes: python infra/migrate.py"
+                )
+            resumo = Resumo(run_id=uuid4())
+            logger.info("Coleta %s: %s", resumo.run_id, ", ".join(f.SOURCE for f in fontes))
+            for scraper in fontes:
+                resumo.execucoes.append(self._processar(scraper, resumo.run_id, max_paginas))
+        logger.info("%s", resumo)
+        if resumo.status != "sucesso":
+            notificar(f"[hub_vagas] Coleta com status {resumo.status}", str(resumo))
+        return resumo
 
-        Retorna (conexao_aberta, obteve_lock). A conexao deve ser mantida aberta
-        durante toda a execucao, pois locks de sessao (pg_advisory_*) pertencem
-        à conexao que os adquiriu. Fechar a conexao libera o lock automaticamente.
+    def reativar(self, nome: str) -> str:
+        """Libera uma fonte pausada ou bloqueada. Fica registrado em raw.execucoes."""
+        fonte = buscar_fonte(nome).SOURCE
+        agora = datetime.now(UTC)
+        self._repositorio.gravar(Execucao(uuid4(), fonte, REATIVADA, agora, agora))
+        return fonte
 
-        Se obteve_lock for False, a conexao ja foi fechada (outra instancia
-        esta executando).
-        """
+    def _processar(self, scraper: type[BaseScraper], run_id: UUID, max_paginas: int) -> Execucao:
+        inicio = datetime.now(UTC)
+        execucao = Execucao(run_id, scraper.SOURCE, ScrapeStatus.FALHA, inicio, inicio)
         try:
-            connection = engine.connect()
-            resultado = connection.execute(
-                text("SELECT pg_try_advisory_lock(:key)"),
-                {"key": ADVISORY_LOCK_KEY},
-            ).scalar()
-            connection.commit()
-            if bool(resultado):
-                return connection, True
-            else:
-                connection.close()
-                return None, False
-        except Exception:
-            # Fail-closed: nao conseguir consultar o banco significa que nao
-            # podemos garantir exclusao mutua. Abortar a execucao.
-            try:
-                connection.close()
-            except Exception:
-                pass
-            log_event(
-                logger=logger,
-                level="ERROR",
-                component="pipeline",
-                stage="advisory_lock",
-                event="lock_falha",
-                status="falha",
-                mensagem="Nao foi possivel consultar o advisory lock; abortando execucao (fail-closed)",
-            )
-            return None, False
-
-    @staticmethod
-    def _liberar_travar_execucao(connection) -> None:
-        """Libera o advisory lock na mesma conexao que o adquiriu."""
-        if connection is None:
-            return
-        try:
-            connection.execute(
-                text("SELECT pg_advisory_unlock(:key)"),
-                {"key": ADVISORY_LOCK_KEY},
-            )
-            connection.commit()
-        except Exception:
-            log_event(
-                logger=logger,
-                level="WARNING",
-                component="pipeline",
-                stage="advisory_lock",
-                event="lock_liberacao_falha",
-                status="falha",
-                mensagem="Nao foi possivel liberar o advisory lock",
-            )
-        finally:
-            try:
-                connection.close()
-            except Exception:
-                pass
-
-    @staticmethod
-    def executar() -> dict:
-        """
-        Executa o pipeline de ingestao: coleta e persistência na raw layer `jobs`.
-
-        Semântica de estados (SUCCESS / PARTIAL / FAILED):
-
-        SUCCESS
-            Todas as etapas obrigatórias foram executadas com sucesso.
-            Condição: bronze gravado AND pelo menos uma fonte retornou dados
-                      AND todas as fontes tiveram status SUCCESS
-                      AND não houve erro de persistência que impeça continuidade.
-
-        PARTIAL
-            A execução foi concluída parcialmente. Exemplos:
-              - Uma fonte falhou, mas outras foram processadas.
-              - Algumas observações foram persistidas e outras rejeitadas.
-              - Uma etapa não crítica falhou, mas o resultado principal continua válido.
-              - Bronze gravado e pelo menos uma fonte trouxe dados, mas nem todas
-                as fontes tiveram sucesso.
-
-        FAILED
-            A execução não conseguiu concluir as etapas essenciais. Exemplos:
-              - Banco indisponível (advisory lock não pôde ser adquirido).
-              - Falha crítica de inicialização.
-              - Falha de persistência que impede continuidade (todas as vagas
-                deram erro de persistência e nenhuma foi persistida).
-              - Bronze funcionou, mas nenhuma fonte trouxe dados.
-              - Exceção não capturada durante a execução.
-
-        Returns:
-            dict com métricas da execução:
-            {
-                "run_id":            str,   # UUID da execução
-                "status":            str,   # SUCCESS | PARTIAL | FAILED
-                "started_at":        str,   # ISO-8601 UTC do início
-                "finished_at":       str,   # ISO-8601 UTC do término
-                "duration_seconds":  float, # duração em segundos
-                "sources_total":     int,   # total de fontes consultadas
-                "sources_success":   int,   # fontes com status SUCCESS
-                "sources_failed":    int,   # fontes com status FAILED
-                "records_received":  int,   # total de vagas recebidas dos scrapers
-                "records_validated": int,   # vagas que passaram na validação de contrato
-                "records_inserted":  int,   # vagas novas inseridas na raw
-                "records_updated":   int,   # vagas revistas na raw
-                "records_duplicated":int,   # vagas duplicadas ignoradas
-                "records_rejected":  int,   # vagas rejeitadas (erro de persistência)
-                "error_stage":       str,   # etapa onde ocorreu erro, se houver
-                "sucesso":           bool,  # True se status == SUCCESS
-                ...
-            }
-        """
-        trave_conexao, trave_adquirida = PipelineService._adquirir_travar_execucao()
-        if not trave_adquirida:
-            log_event(
-                logger=logger,
-                level="WARNING",
-                component="pipeline",
-                stage="advisory_lock",
-                event="pipeline_bloqueado",
-                status="bloqueado",
-                mensagem="Outra instancia do pipeline ja esta em execucao (advisory lock). Abortando.",
-            )
-            agora_utc = datetime.now(UTC).isoformat()
-            return {
-                "run_id": None,
-                "status": "FAILED",
-                "started_at": agora_utc,
-                "finished_at": agora_utc,
-                "duration_seconds": 0.0,
-                "sources_total": 0,
-                "sources_success": 0,
-                "sources_failed": 0,
-                "records_received": 0,
-                "records_validated": 0,
-                "records_inserted": 0,
-                "records_updated": 0,
-                "records_duplicated": 0,
-                "records_rejected": 0,
-                "error_stage": "advisory_lock",
-                "sucesso": False,
-                "bloqueado_por_trava": True,
-            }
-
-        logger.info("=" * 60)
-        logger.info("PIPELINE DE INGESTAO INICIADO")
-        logger.info("=" * 60)
-
-        metricas = {
-            "run_id": None,
-            "status": "FAILED",
-            "started_at": None,
-            "finished_at": None,
-            "duration_seconds": 0.0,
-            "sources_total": 0,
-            "sources_success": 0,
-            "sources_failed": 0,
-            "records_received": 0,
-            "records_validated": 0,
-            "records_inserted": 0,
-            "records_updated": 0,
-            "records_duplicated": 0,
-            "records_rejected": 0,
-            "error_stage": None,
-            "bronze_ok": False,
-            "fontes": [],
-            "fontes_sucesso": 0,
-            "fontes_parcial": 0,
-            "fontes_falha": 0,
-            "fontes_vazio": 0,
-            "coletadas": 0,
-            "descartadas": 0,
-            "duracao_seg": 0.0,
-            "sucesso": False,
-            "bloqueado_por_trava": False,
-        }
-
-        inicio = time.time()
-        inicio_utc = datetime.now(UTC)
-        run_id = uuid4()
-        metricas["run_id"] = str(run_id)
-        metricas["started_at"] = inicio_utc.isoformat()
-        error_stage = None
-
-        log_event(
-            logger=logger,
-            level="INFO",
-            run_id=str(run_id),
-            component="pipeline",
-            stage="inicio",
-            event="pipeline_started",
-            status="iniciado",
-            mensagem="PIPELINE DE INGESTAO INICIADO",
-        )
-
-        try:
-            # ── 1. Coleta ──────────────────────────────────────────────
-            log_event(
-                logger=logger,
-                level="INFO",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="coleta",
-                event="persistence_started",
-                status="iniciado",
-                mensagem="Etapa 1/3: Coletando vagas...",
-            )
-            resultados = CollectorService.coletar_resultados()
-            metricas["fontes"] = [
-                {
-                    "origem": resultado.source,
-                    "status": resultado.status.value,
-                    "vagas": len(resultado.jobs),
-                    "paginas": resultado.pages_processed,
-                    "erro": resultado.error,
-                    "descartadas": resultado.discarded,
-                }
-                for resultado in resultados
-            ]
-            vagas = [vaga for resultado in resultados for vaga in resultado.jobs]
-            metricas["coletadas"] = len(vagas)
-            metricas["records_received"] = len(vagas)
-            metricas["descartadas"] = sum(resultado.discarded for resultado in resultados)
-            metricas["sources_total"] = len(resultados)
-            log_event(
-                logger=logger,
-                level="INFO",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="coleta",
-                event="source_completed",
-                status="sucesso",
-                records_received=len(vagas),
-                records_rejected=metricas["descartadas"],
-                mensagem=f"Coletadas: {len(vagas)} vagas | Descartadas (fora do tema): {metricas['descartadas']}",
-            )
-
-            fontes_sucesso = []
-            fontes_parcial = []
-            fontes_falha = []
-            fontes_vazio = []
-            for resultado in resultados:
-                log_event(
-                    logger=logger,
-                    level="INFO",
-                    run_id=str(run_id),
-                    component="scraper",
-                    source=resultado.source,
-                    stage="coleta",
-                    event="source_completed",
-                    status=resultado.status.value,
-                    records_received=len(resultado.jobs),
-                    mensagem=f"Fonte {resultado.source}: {resultado.status.value} | Vagas: {len(resultado.jobs)} | Paginas: {resultado.pages_processed}",
-                )
-                if resultado.error:
-                    log_event(
-                        logger=logger,
-                        level="WARNING",
-                        run_id=str(run_id),
-                        component="scraper",
-                        source=resultado.source,
-                        stage="coleta",
-                        event="source_failed",
-                        status="erro",
-                        error_message=resultado.error,
-                    )
-
-                if resultado.status == ScrapeStatus.SUCCESS:
-                    fontes_sucesso.append(resultado)
-                elif resultado.status == ScrapeStatus.PARTIAL:
-                    fontes_parcial.append(resultado)
-                elif resultado.status == ScrapeStatus.FAILED:
-                    fontes_falha.append(resultado)
-                elif resultado.status == ScrapeStatus.EMPTY:
-                    fontes_vazio.append(resultado)
-
-            metricas["fontes_sucesso"] = len(fontes_sucesso)
-            metricas["sources_success"] = len(fontes_sucesso)
-            metricas["fontes_parcial"] = len(fontes_parcial)
-            metricas["fontes_falha"] = len(fontes_falha)
-            metricas["sources_failed"] = len(fontes_falha)
-            metricas["fontes_vazio"] = len(fontes_vazio)
-
-            # ── 2. Raw layer: salvar na tabela `jobs` ────────────────────
-            log_event(
-                logger=logger,
-                level="INFO",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="persistencia",
-                event="persistence_started",
-                status="iniciado",
-                mensagem="Etapa 2/3: Gravando vagas na raw layer `jobs`...",
-            )
-            try:
-                for vaga in vagas:
-                    resultado_salvamento = JobRepository.salvar(
-                        vaga, run_id=run_id
-                    )
-                    if resultado_salvamento == SALVA:
-                        metricas["records_inserted"] += 1
-                    elif resultado_salvamento == REVISADA:
-                        metricas["records_updated"] += 1
-                    elif resultado_salvamento == DUPLICADA:
-                        metricas["records_duplicated"] += 1
-                    else:
-                        metricas["records_rejected"] += 1
-                log_event(
-                    logger=logger,
-                    level="INFO",
-                    run_id=str(run_id),
-                    component="repository",
-                    stage="persistencia",
-                    event="persistence_completed",
-                    status="sucesso",
-                    records_received=metricas["records_inserted"],
-                    records_persisted=metricas["records_inserted"],
-                    records_duplicated=metricas["records_duplicated"],
-                    records_rejected=metricas["records_rejected"],
-                    mensagem=(
-                        f"Raw concluida — "
-                        f"{metricas['records_inserted']} novas, "
-                        f"{metricas['records_updated']} revistas, "
-                        f"{metricas['records_duplicated']} duplicadas, "
-                        f"{metricas['records_rejected']} erros"
-                    ),
-                )
-            except Exception:
-                error_stage = "persistencia"
-                log_event(
-                    logger=logger,
-                    level="ERROR",
-                    run_id=str(run_id),
-                    component="repository",
-                    stage="persistencia",
-                    event="persistence_failed",
-                    status="falha",
-                    mensagem="Falha ao persistir na raw layer `jobs`",
-                )
-
-            # ── 3. Bronze: registro de execução por fonte ────────────────
-            log_event(
-                logger=logger,
-                level="INFO",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="bronze",
-                event="persistence_started",
-                status="iniciado",
-                mensagem="Etapa 3/3: Gravando status de execucao no Bronze...",
-            )
-            bronze_ok = False
-            try:
-                metricas_bronze = BronzeRepository.persistir_resultados(
-                    resultados,
-                    run_id=run_id,
-                    started_at=inicio_utc,
-                    finished_at=datetime.now(UTC),
-                )
-                bronze_ok = True
-                metricas["bronze_ok"] = True
-                log_event(
-                    logger=logger,
-                    level="INFO",
-                    run_id=str(run_id),
-                    component="repository",
-                    stage="bronze",
-                    event="persistence_completed",
-                    status="sucesso",
-                    records_persisted=metricas_bronze,
-                    mensagem=f"Bronze concluida — {metricas_bronze} scrape_run(s) registrado(s)",
-                )
-            except Exception:
-                error_stage = "bronze"
-                log_event(
-                    logger=logger,
-                    level="ERROR",
-                    run_id=str(run_id),
-                    component="repository",
-                    stage="bronze",
-                    event="persistence_failed",
-                    status="falha",
-                    mensagem="Falha ao persistir status no Bronze",
-                )
-
-            # Validação de contrato: quantas vagas passaram na validação do Pydantic
-            metricas["records_validated"] = metricas["records_inserted"] + metricas["records_updated"]
-
-            # Sucesso parcial ou total = Bronze gravado e pelo menos uma fonte
-            # retornou dados (SUCESSO ou PARTIAL com vagas).
-            # Erros de persistência na raw impedem status SUCESSO integral.
-            fontes_com_vagas = fontes_sucesso + [f for f in fontes_parcial if f.jobs]
-            tem_dados = len(fontes_com_vagas) > 0
-            todas_sucesso = len(fontes_sucesso) == len(resultados) and len(resultados) > 0
-            tem_erros_persistencia = metricas["records_rejected"] > 0
-            persistiu_alguma = metricas["records_inserted"] > 0 or metricas["records_updated"] > 0
-
-            if tem_erros_persistencia and not persistiu_alguma:
-                # Erro de persistência em todas as vagas: falha total
-                metricas["sucesso"] = False
-                metricas["status"] = "FAILED"
-            elif tem_erros_persistencia and persistiu_alguma:
-                # Algumas vagas persistidas, outras falharam: parcial
-                metricas["sucesso"] = False
-                metricas["status"] = "PARTIAL"
-            elif bronze_ok and tem_dados:
-                metricas["sucesso"] = True
-                metricas["status"] = "SUCCESS" if todas_sucesso else "PARTIAL"
-            elif bronze_ok and not tem_dados:
-                # Bronze funcionou, mas nenhuma fonte trouxe dados
-                metricas["sucesso"] = False
-                metricas["status"] = "FAILED"
-            else:
-                # Bronze não funcionou (erro de persistência)
-                metricas["sucesso"] = False
-                metricas["status"] = "FAILED"
-
-            if error_stage:
-                metricas["error_stage"] = error_stage
-
-            # Alertas baseados no resultado da execução
-            alertar_persistencia_raw_erros(metricas)
-
-            if metricas["fontes_falha"] > 0:
-                log_event(
-                    logger=logger,
-                    level="WARNING",
-                    run_id=str(run_id),
-                    component="pipeline",
-                    stage="finalizacao",
-                    event="fontes_falha",
-                    status="aviso",
-                    records_rejected=metricas["fontes_falha"],
-                    mensagem=f"Pipeline concluido com {metricas['fontes_falha']} fonte(s) em falha",
-                )
-            if metricas["fontes_parcial"] > 0:
-                log_event(
-                    logger=logger,
-                    level="INFO",
-                    run_id=str(run_id),
-                    component="pipeline",
-                    stage="finalizacao",
-                    event="fontes_parcial",
-                    status="aviso",
-                    mensagem=f"Pipeline concluido com {metricas['fontes_parcial']} fonte(s) parcial(is)",
-                )
-            if not metricas["sucesso"]:
-                if metricas["status"] == "FAILED":
-                    log_event(
-                        logger=logger,
-                        level="WARNING",
-                        run_id=str(run_id),
-                        component="pipeline",
-                        stage="finalizacao",
-                        event="pipeline_sem_sucesso",
-                        status="falha",
-                        mensagem="Pipeline nao coletou vagas de nenhuma fonte",
-                    )
-                    enviar_falha(metricas, erro="nenhuma fonte trouxe vagas")
-                else:
-                    # PARTIAL: loga aviso, mas não envia notificação de falha
-                    log_event(
-                        logger=logger,
-                        level="WARNING",
-                        run_id=str(run_id),
-                        component="pipeline",
-                        stage="finalizacao",
-                        event="pipeline_parcial",
-                        status="parcial",
-                        mensagem="Pipeline concluido parcialmente — algumas fontes falharam ou não trouxeram vagas",
-                    )
-
-        except Exception as e:
-            error_stage = error_stage or "geral"
-            metricas["error_stage"] = error_stage
-            log_event(
-                logger=logger,
-                level="ERROR",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="finalizacao",
-                event="erro_critico",
-                status="falha",
-                error_type=type(e).__name__,
-                error_message=str(e),
-                mensagem=f"Erro critico no pipeline: {e}",
-            )
-            metricas["sucesso"] = False
-            metricas["status"] = "FAILED"
-            enviar_falha(metricas, erro=str(e))
-
-        finally:
-            PipelineService._liberar_travar_execucao(trave_conexao)
-            fim = time.time()
-            fim_utc = datetime.now(UTC).isoformat()
-            metricas["finished_at"] = fim_utc
-            metricas["duracao_seg"] = round(fim - inicio, 2)
-            metricas["duration_seconds"] = metricas["duracao_seg"]
-            status_final = metricas["status"]
-            log_event(
-                logger=logger,
-                level="INFO",
-                run_id=str(run_id),
-                component="pipeline",
-                stage="finalizacao",
-                event="pipeline_completed",
-                status=status_final.lower(),
-                duration_ms=round(metricas["duracao_seg"] * 1000, 2),
-                records_received=metricas["coletadas"],
-                records_persisted=metricas["records_inserted"],
-                records_duplicated=metricas["records_duplicated"],
-                records_rejected=metricas["records_rejected"],
-                mensagem=(
-                    f"PIPELINE {status_final} em {metricas['duracao_seg']}s | "
-                    f"Coletadas: {metricas['coletadas']} | "
-                    f"Descartadas: {metricas['descartadas']} | "
-                    f"Raw: {metricas['records_inserted']} novas / "
-                    f"{metricas['records_updated']} revistas / "
-                    f"{metricas['records_duplicated']} dup / {metricas['records_rejected']} err | "
-                    f"Fontes: {metricas['fontes_sucesso']} ok, {metricas['fontes_parcial']} parcial, {metricas['fontes_falha']} falha, {metricas['fontes_vazio']} vazio"
+            historico = self._repositorio.ultimas_execucoes(scraper.SOURCE)
+            motivo = motivo_para_pular(historico, inicio)
+            if motivo:
+                logger.warning("%s: %s", scraper.SOURCE, motivo)
+                execucao = replace(execucao, status=PULADA, erro=motivo)
+                self._repositorio.gravar(execucao)
+                return execucao
+            resultado = self._coletar(scraper, max_paginas)
+            fim = datetime.now(UTC)
+            execucao = replace(
+                execucao,
+                status=resultado.status,
+                paginas=resultado.paginas,
+                vagas=len(resultado.vagas),
+                erro=resultado.erro,
+                bloqueado_ate=(
+                    bloqueado_ate(fim, resultado.retry_after)
+                    if resultado.status == ScrapeStatus.BLOQUEADO
+                    else None
                 ),
+                finalizado_em=fim,
+            )
+            self._repositorio.gravar(execucao, resultado.vagas)
+        except Exception as exc:
+            logger.exception("%s: erro ao gravar a coleta", scraper.SOURCE)
+            return self._registrar_erro_de_gravacao(execucao, exc)
+        return execucao
+
+    def _coletar(self, scraper: type[BaseScraper], max_paginas: int) -> ScrapeResult:
+        try:
+            with self._criar_cliente() as cliente:
+                return scraper.coletar(cliente, max_paginas)
+        except Exception as exc:
+            logger.exception("%s: a coleta falhou", scraper.SOURCE)
+            return ScrapeResult(
+                scraper.SOURCE, ScrapeStatus.FALHA, erro=f"{type(exc).__name__}: {exc}"
             )
 
-        return metricas
+    def _registrar_erro_de_gravacao(self, execucao: Execucao, exc: Exception) -> Execucao:
+        """Nada da fonte foi gravado. Um bloqueio continua registrado como bloqueio."""
+        bloqueio = execucao.status == ScrapeStatus.BLOQUEADO
+        # Só a primeira linha: as seguintes trazem o conteúdo das vagas. O log tem o erro completo.
+        causa = str(exc).partition("\n")[0][:300]
+        erro = f"{execucao.vagas} vaga(s) não gravada(s): {type(exc).__name__}: {causa}"
+        execucao = replace(
+            execucao,
+            status=execucao.status if bloqueio else ScrapeStatus.FALHA,
+            vagas=0,
+            erro=f"{execucao.erro}; {erro}" if execucao.erro else erro,
+            finalizado_em=datetime.now(UTC),
+        )
+        try:
+            self._repositorio.gravar(execucao)
+        except Exception:
+            logger.exception("%s: não foi possível registrar a falha no banco", execucao.fonte)
+        return execucao

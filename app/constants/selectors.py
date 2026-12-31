@@ -15,7 +15,8 @@ VAGAS_DATE = "span.data-publicacao"
 
 INFOJOBS_JOB_CARD = "div.js_vacancyLoad"
 INFOJOBS_TITLE = "h2"
-INFOJOBS_COMPANY = "div.d-flex.align-items-baseline a"
+# Sem exigir o link: "Empresa confidencial" é só texto.
+INFOJOBS_COMPANY = "div.d-flex.align-items-baseline div.text-body"
 INFOJOBS_METADATA = "div.d-inline-flex.flex-wrap div"
 # Cada item do bloco de metadados traz um ícone que diz o que ele é.
 # "icon-suitcase" é a EXPERIÊNCIA exigida (não a senioridade).
@@ -34,3 +35,10 @@ INFOJOBS_LOCATION_NOISE = ".js_divUserVagaDistance"
 INFOJOBS_DESCRIPTION = "div.text-medium"
 # Data de publicação exata: <div class="js_date" data-value="2026/10/30 10:59:00">.
 INFOJOBS_DATE = "div.js_date"
+
+CATHO_JOB_CARD = "li[data-offer-item]"
+CATHO_TITLE = "h2.title_offer a"
+CATHO_COMPANY_PARAGRAPH = "article > p"
+CATHO_LOCATION_ICON = ".i_job_location"
+CATHO_SALARY_ICON = ".i_salary"
+CATHO_TAG = "span.tag"

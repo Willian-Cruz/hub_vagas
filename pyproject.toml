@@ -5,32 +5,33 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hub_vagas"
 version = "1.0.0"
-description = "Pipeline de dados que coleta vagas de Dados e Tecnologia em portais brasileiros"
+description = "Coleta vagas de Dados e Tecnologia em portais brasileiros e grava o dado bruto no PostgreSQL"
 requires-python = "==3.11.*"
-# Dependências de produção são declaradas em requirements.in e travadas em
-# requirements.txt via pip-compile. Este campo fica vazio intencionalmente para
-# evitar ter duas fontes de verdade de versões.
-dependencies = []
+dynamic = ["dependencies"]
 
 [project.scripts]
-hub-vagas-ingest = "app.main:main"
-hub-vagas-transform = "app.transform:main"
-hub-vagas-scheduler = "app.scheduler:main"
+hub-vagas-coletar = "app.main:main"
+
+# requirements.in é a única lista de dependências; requirements.txt trava as versões.
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.in"] }
 
 [tool.setuptools.packages.find]
 include = ["app*"]
 
 [tool.ruff]
 line-length = 100
-src = ["app"]
+src = ["."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "C4", "PLC", "PD", "PERF", "TRY", "UP"]
-ignore = ["E501", "B008"]
+# TRY003: mensagens de erro escritas onde ocorrem são mais fáceis de ler aqui.
+ignore = ["E501", "B008", "TRY003"]
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: testes que exigem PostgreSQL (não rodam em CI sem services: postgres)",
+    "integration: exige PostgreSQL de teste em HUB_VAGAS_TEST_DATABASE_URL (as tabelas são apagadas)",
+    "navegador: exige o Chromium do Playwright",
 ]
 testpaths = ["app/tests"]
 python_files = ["test_*.py"]

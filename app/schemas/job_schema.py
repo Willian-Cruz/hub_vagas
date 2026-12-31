@@ -1,71 +1,37 @@
-from datetime import datetime
-from typing import Any
-
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class JobSchema(BaseModel):
-    """Vaga coletada por um scraper.
+    """Vaga como o portal publicou. Cada campo é uma coluna TEXT de raw.vagas.
 
-    Campo sem informação é ``None``, nunca o texto "Não informado": o texto
-    vira categoria falsa no Power BI e impede distinguir "o portal não informa"
-    de "o seletor falhou".
+    Nenhum valor é interpretado: "Publicada Ontem", "Confidencial" e
+    "R$ 3.675 + 2 benefícios" ficam assim. Só os espaços repetidos do HTML são
+    unidos. Campo que o card não traz é None.
     """
 
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    fonte: str
+    link: str
     titulo: str
+    html_card: str
+    versao_scraper: str
+    termo_busca: str | None = None
+    id_externo: str | None = None
     empresa: str | None = None
     senioridade: str | None = None
     localizacao: str | None = None
     descricao: str | None = None
     salario: str | None = None
-    link: str
-    origem: str
+    modalidade: str | None = None
+    experiencia: str | None = None
+    escolaridade: str | None = None
+    qtd_posicoes: str | None = None
+    data_publicacao: str | None = None
 
-    # URL da página de detalhe da vaga (quando o scraper consegue navegar até ela).
-    # Usado para deep scraping: captura descrição completa e salário do card detalhado.
-    detail_url: str | None = None
-
-    # Identificação e metadados que o card do portal já traz
-    id_externo: str | None = None        # ID da vaga no portal (estável entre coletas)
-    data_publicacao: datetime | None = None
-    modalidade: str | None = None        # Presencial / Híbrido / Remoto
-    experiencia: str | None = None       # ex.: "Sem experiência", "Entre 1 e 3 anos"
-    escolaridade: str | None = None      # ex.: "Ensino Superior"
-    qtd_posicoes: int | None = None      # ex.: "Pleno - 2 vagas" -> 2
-
-    # Filtro de relevância: True quando o título casa com termos_relevancia.csv.
-    # Quando False, motivo_relevancia registra por que foi descartada.
-    is_relevant: bool = True
-    motivo_relevancia: str | None = None
-
-    # O fragmento é mantido para Bronze, mas não integra o contrato normalizado.
-    raw_payload: dict[str, Any] = Field(default_factory=dict, exclude=True)
-
-    # Linhagem de dados (M09): versão do scraper que coletou esta vaga,
-    # gravada em raw.job_observations.scraper_version para permitir rastrear
-    # qualquer registro da Gold de volta à execução original.
-    scraper_version: str | None = "1.0.0"
-
-    @field_validator("titulo")
+    @field_validator("fonte", "link", "titulo", "html_card", "versao_scraper")
     @classmethod
-    def _titulo_nao_vazio(cls, v: str) -> str:
-        """Rejeita título vazio ou apenas espaços em branco."""
-        if v is None or not v.strip():
-            raise ValueError("titulo não pode ser vazio ou conter apenas espaços")
-        return v
-
-    @field_validator("link")
-    @classmethod
-    def _link_nao_vazio(cls, v: str) -> str:
-        """Rejeita link vazio ou apenas espaços em branco."""
-        if v is None or not v.strip():
-            raise ValueError("link não pode ser vazio ou conter apenas espaços")
-        return v
-
-    @field_validator("origem")
-    @classmethod
-    def _origem_nao_vazio(cls, v: str) -> str:
-        """Rejeita origem vazia ou apenas espaços em branco."""
-        if v is None or not v.strip():
-            raise ValueError("origem não pode ser vazia ou conter apenas espaços")
-        return v
+    def _nao_vazio(cls, valor: str) -> str:
+        if not valor.strip():
+            raise ValueError("campo obrigatório não pode ser vazio")
+        return valor

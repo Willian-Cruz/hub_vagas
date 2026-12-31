@@ -1,11 +1,8 @@
 beautifulsoup4
 playwright
-requests
-SQLAlchemy
+protego
 psycopg[binary]
 pydantic
-pandas
 python-dotenv
-openpyxl
-APScheduler
-dbt-postgres
+requests
+SQLAlchemy

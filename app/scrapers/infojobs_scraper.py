@@ -32,7 +32,7 @@ class InfoJobsScraper(BaseScraper):
     def _url(cls, termo: str, pagina: int) -> str:
         return (
             f"{cls.BASE_URL}empregos.aspx?palabra={quote(termo)}&page={pagina}"
-            "&campo=griddate&im=1&orden=desc"
+            "&campo=griddate&orden=desc"
         )
 
     @classmethod

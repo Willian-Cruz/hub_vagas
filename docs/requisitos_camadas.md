@@ -120,6 +120,9 @@ Os textos relativos são resolvidos a partir de `coletado_em`, no fuso de São P
 | InfoJobs | "2026/10/30 10:59:00" |
 | Catho | "Publicada Hoje", "Publicada Ontem", "Publicada em 26/10", "Atualizada Hoje" |
 
+No InfoJobs, a hora parece vir em relógio de 12 horas sem AM/PM: nas coletas de 31/12/2026, todas ficaram
+entre 01h e 11h. Usar só a data até confirmar.
+
 A Catho não informa o ano: usar o mais recente que não fique no futuro. Guardar a precisão (hora, dia ou estimada).
 
 ### Mesma vaga

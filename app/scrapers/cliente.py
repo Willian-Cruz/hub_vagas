@@ -112,7 +112,7 @@ class ClienteColeta:
             navegador = playwright.chromium.launch(headless=True)
             try:
                 return self._com_novas_tentativas(
-                    lambda: self._navegar(navegador, url, preparar), url
+                    lambda: self._navegar(navegador, url, preparar)
                 )
             finally:
                 navegador.close()
@@ -147,7 +147,7 @@ class ClienteColeta:
     # ── Requisição simples ────────────────────────────────────────────────
 
     def _requisitar(self, url: str, seguir: bool = False) -> requests.Response:
-        return self._com_novas_tentativas(lambda: self._get(url, seguir), url)
+        return self._com_novas_tentativas(lambda: self._get(url, seguir))
 
     def _get(self, url: str, seguir: bool) -> requests.Response:
         self.aguardar_intervalo()
@@ -228,7 +228,7 @@ class ClienteColeta:
                 raise ColetaBloqueada(f"CAPTCHA (HTTP {status}) em {url}", retry_after)
             raise FalhaTemporaria(f"HTTP {status} em {url}")
 
-    def _com_novas_tentativas(self, acessar: Callable, url: str):
+    def _com_novas_tentativas(self, acessar: Callable):
         for tentativa in range(1, self.MAX_NOVAS_TENTATIVAS + 1):
             try:
                 return acessar()

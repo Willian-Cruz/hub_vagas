@@ -1,3 +1,6 @@
+> **Documento da arquitetura anterior**, removida em 31/12/2026. Será revisto no item 3.3 do plano.
+> Para o estado atual, veja o [README](../../README.md).
+
 # Camadas Medallion — Hub Vagas
 
 Este documento define as camadas de dados do projeto seguindo o padrão **Medallion**

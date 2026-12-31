@@ -28,22 +28,17 @@ git checkout -b docs/M07-contribuindo
 ### 2.2 Faça as alterações
 
 - Siga o estilo de código existente (ruff está configurado).
-- Adicione ou atualize testes quando modificar código Python ou SQL dbt.
+- Adicione ou atualize testes quando modificar código Python ou SQL.
 - Atualize a documentação relevante (README, ARCHITECTURE.md, docs/).
 
 ### 2.3 Execute as verificações locais
 
 ```bash
-# Lint
-ruff check app/
-
-# Testes unitários (sem PostgreSQL)
-cd app
-pytest tests/ -m "not integration" -q --tb=short
-
-# dbt build (requer PostgreSQL local)
-python app/transform.py
+ruff check app infra
+pytest
 ```
+
+Os testes com banco exigem `HUB_VAGAS_TEST_DATABASE_URL` (veja o README).
 
 ### 2.4 Commit
 
@@ -71,7 +66,7 @@ docs(M07): adicionar CONTRIBUTING.md
   copie `.env.example` para `.env` e preencha com valores locais.
 - **Nunca comite arquivos grandes** (zips, backups, `.pyc`, HTML salvo do navegador).
 - **Migrações SQL** que apaguem dados exigem backup documentado antes de aplicar.
-- **Tabelas dbt** são recriadas a cada build; não altere manualmente no banco.
+- **Migração aplicada não muda.** Crie um arquivo novo em `infra/migrations/`.
 
 ---
 

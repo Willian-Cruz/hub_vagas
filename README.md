@@ -89,6 +89,25 @@ python app/main.py
 
 O log fica em `logs/pipeline.log`.
 
+### Agendamento diário
+
+```bash
+infra/systemd/instalar.sh
+loginctl enable-linger
+```
+
+O primeiro comando agenda a coleta para as 06:00 de São Paulo. Se o computador estiver desligado,
+ela roda quando ele voltar. O segundo permite rodar sem você ter entrado na sessão.
+
+| Para | Comando |
+|---|---|
+| Ver a próxima execução | `systemctl --user list-timers hub-vagas.timer` |
+| Ver o resultado da última | `systemctl --user status hub-vagas.service` |
+| Coletar agora | `systemctl --user start hub-vagas.service` |
+| Desativar | `systemctl --user disable --now hub-vagas.timer` |
+
+Se mover a pasta do projeto, rode `infra/systemd/instalar.sh` de novo.
+
 ### Quando um portal bloqueia
 
 Com resposta 403, 429 ou CAPTCHA, a coleta daquela fonte para na hora. Ela só volta a ser
@@ -141,13 +160,14 @@ app/
 infra/
   migrate.py         aplica as migrações
   migrations/        SQL das tabelas
+  systemd/           agendamento diário
 docs/                requisitos, decisões e compliance
 ```
 
 ## Situação
 
 - O CI está desligado até ser refeito.
-- O agendamento diário ainda não existe; a coleta é manual.
-- A coleta nova foi testada com HTML real salvo, mas ainda não contra os portais.
+- InfoJobs foi testado no portal real. Vagas.com, Catho e Gupy, só com HTML salvo ou de exemplo.
+- Sem canal de aviso configurado, os problemas ficam só no log e em `raw.execucoes`.
 
 Licença MIT.

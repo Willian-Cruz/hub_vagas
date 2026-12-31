@@ -1,0 +1,13 @@
+# Modelo: instalar.sh troca @PROJETO@ pela pasta do projeto.
+[Unit]
+Description=Hub Vagas: coleta de vagas
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJETO@
+# Ao ligar o computador, rede e banco podem demorar. Espera até 2 minutos por cada um;
+# se não vierem, a coleta roda assim mesmo e registra a falha.
+ExecStartPre=-/usr/bin/nm-online -q -t 120
+ExecStartPre=-/bin/sh -c 'for i in $(seq 60); do pg_isready -q -h localhost && exit 0; sleep 2; done; exit 1'
+ExecStart=@PROJETO@/.venv/bin/python app/main.py
+TimeoutStartSec=1h

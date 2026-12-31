@@ -27,12 +27,14 @@ def fonte(portal):
     return Fonte
 
 
-def test_percorre_termos_sem_repetir_vaga(portal, cliente, fonte):
+def test_percorre_termos_sem_repetir_vaga(portal, cliente, fonte, caplog):
     portal.responder("/a1", pagina(1, 2))
     portal.responder("/a2", "")
     portal.responder("/b1", pagina(2, 3))
     portal.responder("/b2", pagina(2, 3))  # portal repete a última página
-    resultado = fonte.coletar(cliente, 10)
+    with caplog.at_level("INFO", logger="app"):
+        resultado = fonte.coletar(cliente, 10)
+    assert "'b', página 1: 2 card(s), 2 novo(s) no termo, 1 novo(s) na coleta" in caplog.text
     assert resultado.status is ScrapeStatus.SUCESSO
     assert [(v.titulo, v.termo_busca) for v in resultado.vagas] == [
         ("Vaga 1", "a"), ("Vaga 2", "a"), ("Vaga 3", "b"),

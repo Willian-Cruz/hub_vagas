@@ -111,6 +111,10 @@ class BaseScraper(ABC):
                 erros.append(f"'{termo}', página {numero}: nenhum card '{cls.CARD}' na página")
             novos = {vaga.link for vaga in da_pagina} - links_do_termo
             links_do_termo |= novos
+            logger.info(
+                "%s: '%s', página %d: %d card(s), %d novo(s) no termo, %d novo(s) na coleta",
+                cls.SOURCE, termo, numero, cards, len(novos), len(novos - vagas.keys()),
+            )
             for vaga in da_pagina:
                 vagas.setdefault(vaga.link, vaga)
             # Página vazia ou repetida é o fim da lista.

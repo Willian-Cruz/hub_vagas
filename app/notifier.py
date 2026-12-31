@@ -1,4 +1,10 @@
-"""Aviso de problemas na coleta, por webhook do Discord ou e-mail.
+"""Avisos sobre a coleta.
+
+`sinalizar` informa o resultado de cada coleta ao Healthchecks.io, em
+HEALTHCHECK_URL. É ele que avisa por e-mail quando chega um sinal de falha ou
+quando nenhum sinal chega no prazo, inclusive com este computador desligado.
+
+`notificar` manda a mensagem direto, por webhook do Discord ou e-mail.
 
 Variáveis opcionais: NOTIFICACAO_WEBHOOK_URL ou SMTP_HOST, SMTP_PORT, SMTP_USER,
 SMTP_PASS, NOTIFICACAO_EMAIL_FROM e NOTIFICACAO_EMAIL_TO. Sem canal configurado,
@@ -6,6 +12,7 @@ o aviso fica só no log. Uma falha de envio nunca interrompe a coleta.
 """
 import os
 import smtplib
+import time
 from email.message import EmailMessage
 
 import requests
@@ -14,6 +21,27 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 LIMITE_DO_DISCORD = 2000
+TENTATIVAS_DO_SINAL = 3
+
+
+def sinalizar(sucesso: bool, resumo: str) -> bool:
+    """Envia o resultado ao Healthchecks.io. Devolve True se ele recebeu."""
+    endereco = os.getenv("HEALTHCHECK_URL", "").strip().rstrip("/")
+    if not endereco:
+        return False
+    if not sucesso:
+        endereco += "/fail"
+    for tentativa in range(1, TENTATIVAS_DO_SINAL + 1):
+        try:
+            requests.post(endereco, data=resumo.encode(), timeout=10).raise_for_status()
+        except requests.RequestException as exc:
+            # Só o tipo: a mensagem traz o endereço, que é secreto.
+            logger.warning("Sinal não enviado ao Healthchecks.io: %s", type(exc).__name__)
+            if tentativa < TENTATIVAS_DO_SINAL:
+                time.sleep(2**tentativa)
+        else:
+            return True
+    return False
 
 
 def notificar(assunto: str, corpo: str) -> bool:
@@ -29,7 +57,8 @@ def notificar(assunto: str, corpo: str) -> bool:
             logger.error("Falha ao enviar aviso (%s): %s", variavel, type(exc).__name__)  # noqa: TRY400
         else:
             return True
-    logger.warning("Aviso não enviado: %s\n%s", assunto, corpo)
+    if not os.getenv("HEALTHCHECK_URL"):
+        logger.warning("Aviso não enviado: %s\n%s", assunto, corpo)
     return False
 
 

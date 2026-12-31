@@ -186,6 +186,7 @@ def test_erro_ao_gravar_nao_deixa_vagas_pela_metade(pipeline, portal, banco):
     )
     assert (status, vagas) == ("falha", 0)
     assert "20 vaga(s) não gravada(s)" in erro
+    assert "Failing row" not in erro  # o conteúdo das vagas não vai para os avisos
 
 
 def test_so_uma_coleta_por_vez(pipeline, banco, portal):

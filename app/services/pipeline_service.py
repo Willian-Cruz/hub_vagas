@@ -163,7 +163,9 @@ class PipelineService:
     def _registrar_erro_de_gravacao(self, execucao: Execucao, exc: Exception) -> Execucao:
         """Nada da fonte foi gravado. Um bloqueio continua registrado como bloqueio."""
         bloqueio = execucao.status == ScrapeStatus.BLOQUEADO
-        erro = f"{execucao.vagas} vaga(s) não gravada(s): {type(exc).__name__}: {str(exc)[:500]}"
+        # Só a primeira linha: as seguintes trazem o conteúdo das vagas. O log tem o erro completo.
+        causa = str(exc).partition("\n")[0][:300]
+        erro = f"{execucao.vagas} vaga(s) não gravada(s): {type(exc).__name__}: {causa}"
         execucao = replace(
             execucao,
             status=execucao.status if bloqueio else ScrapeStatus.FALHA,

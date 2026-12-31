@@ -1,11 +1,15 @@
 import logging
+from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 import requests
+from sqlalchemy.exc import OperationalError
 
 from app import main, notifier
 from app.config.settings import ConfiguracaoInvalida, max_paginas_por_fonte, url_do_banco
-from app.services.pipeline_service import fontes_ativas
+from app.repositories.raw_repository import Execucao
+from app.services.pipeline_service import ColetaEmAndamento, Resumo, fontes_ativas
 
 
 def test_url_montada_escapa_a_senha(monkeypatch):
@@ -83,3 +87,90 @@ def test_falha_no_aviso_nao_interrompe_nem_expoe_o_webhook(monkeypatch, caplog):
         assert notifier.notificar("assunto", "corpo") is False
     assert "ConnectionError" in caplog.text
     assert "segredo" not in caplog.text
+
+
+@pytest.fixture
+def sinais(monkeypatch):
+    """Sinais recebidos por um Healthchecks.io falso, que responde com os status da fila."""
+    recebidos, fila = [], []
+
+    def post(url, data, timeout):
+        recebidos.append((url, data.decode()))
+        resposta = requests.Response()
+        resposta.status_code = fila.pop(0) if fila else 200
+        resposta.url = url
+        return resposta
+
+    monkeypatch.setenv("HEALTHCHECK_URL", "https://hc.exemplo/segredo/")
+    monkeypatch.setattr(notifier.requests, "post", post)
+    monkeypatch.setattr(notifier.time, "sleep", lambda _segundos: None)
+    recebidos_e_fila = type("Sinais", (), {"recebidos": recebidos, "fila": fila})
+    return recebidos_e_fila
+
+
+def test_sinal_de_sucesso_e_de_falha(sinais):
+    assert notifier.sinalizar(True, "tudo certo") is True
+    assert notifier.sinalizar(False, "bloqueado") is True
+    assert sinais.recebidos == [
+        ("https://hc.exemplo/segredo", "tudo certo"),
+        ("https://hc.exemplo/segredo/fail", "bloqueado"),
+    ]
+
+
+def test_sinal_tem_novas_tentativas_e_nao_expoe_o_endereco(sinais, caplog):
+    sinais.fila[:] = [500, 200]
+    assert notifier.sinalizar(True, "x") is True
+    sinais.fila[:] = [500, 500, 500]
+    with caplog.at_level(logging.WARNING, logger="app"):
+        assert notifier.sinalizar(True, "x") is False
+    assert len(sinais.recebidos) == 5
+    assert "segredo" not in caplog.text
+
+
+def test_sem_endereco_nao_envia_sinal(monkeypatch):
+    monkeypatch.setattr(notifier.requests, "post", lambda *_a, **_k: pytest.fail("enviou"))
+    assert notifier.sinalizar(True, "x") is False
+
+
+class PipelineFalso:
+    def __init__(self, resultado):
+        self.resultado = resultado
+
+    def executar(self):
+        if isinstance(self.resultado, Exception):
+            raise self.resultado
+        return self.resultado
+
+
+@pytest.mark.parametrize(
+    ("status_da_fonte", "vagas", "codigo", "final_do_endereco"),
+    [("sucesso", 5, 0, "/segredo"), ("parcial", 5, 2, "/fail"), ("bloqueado", 0, 1, "/fail")],
+)
+def test_main_sinaliza_o_resultado(
+    sinais, monkeypatch, status_da_fonte, vagas, codigo, final_do_endereco
+):
+    agora = datetime.now(UTC)
+    resumo = Resumo(uuid4(), [Execucao(uuid4(), "Catho", status_da_fonte, agora, agora, 1, vagas)])
+    monkeypatch.setattr(main, "obter_engine", lambda: None)
+    monkeypatch.setattr(main, "PipelineService", lambda _engine: PipelineFalso(resumo))
+    assert main.main([]) == codigo
+    [(endereco, corpo)] = sinais.recebidos
+    assert endereco.endswith(final_do_endereco)
+    assert f"Catho: {status_da_fonte}, {vagas} vaga(s)" in corpo
+
+
+@pytest.mark.parametrize(
+    ("erro", "quantidade"),
+    [
+        (ConfiguracaoInvalida("falta algo"), 1),
+        (OperationalError("SELECT", {}, Exception("usuario_secreto")), 1),
+        (KeyError("usuario_secreto"), 1),
+        (ColetaEmAndamento("outra"), 0),
+    ],
+)
+def test_main_sinaliza_erros_sem_detalhes_do_banco(sinais, monkeypatch, erro, quantidade):
+    monkeypatch.setattr(main, "obter_engine", lambda: None)
+    monkeypatch.setattr(main, "PipelineService", lambda _engine: PipelineFalso(erro))
+    assert main.main([]) == 1
+    assert len(sinais.recebidos) == quantidade
+    assert all(url.endswith("/fail") and "secreto" not in corpo for url, corpo in sinais.recebidos)

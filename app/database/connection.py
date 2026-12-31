@@ -8,4 +8,4 @@ from app.config.settings import url_do_banco
 
 @lru_cache(maxsize=1)
 def obter_engine() -> Engine:
-    return create_engine(url_do_banco(), pool_pre_ping=True)
+    return create_engine(url_do_banco(), pool_pre_ping=True, hide_parameters=True)

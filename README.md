@@ -108,6 +108,17 @@ ela roda quando ele voltar. O segundo permite rodar sem você ter entrado na ses
 
 Se mover a pasta do projeto, rode `infra/systemd/instalar.sh` de novo.
 
+### Avisos
+
+O [Healthchecks.io](https://healthchecks.io) avisa por e-mail quando a coleta falha ou não roda,
+mesmo com o computador desligado.
+
+1. Crie um *check* com horário `0 6 * * *`, fuso `America/Sao_Paulo` e tolerância de 3 horas.
+2. Copie a *ping URL* para `HEALTHCHECK_URL`, no `.env`. Ela é secreta.
+3. Teste: `python app/main.py --testar-aviso`
+
+O serviço recebe só o resumo: status, fonte, número de vagas e erro.
+
 ### Quando um portal bloqueia
 
 Com resposta 403, 429 ou CAPTCHA, a coleta daquela fonte para na hora. Ela só volta a ser
@@ -168,6 +179,6 @@ docs/                requisitos, decisões e compliance
 
 - O CI está desligado até ser refeito.
 - InfoJobs foi testado no portal real. Vagas.com, Catho e Gupy, só com HTML salvo ou de exemplo.
-- Sem canal de aviso configurado, os problemas ficam só no log e em `raw.execucoes`.
+- Sem `HEALTHCHECK_URL` nem outro canal de aviso, os problemas ficam só no log e em `raw.execucoes`.
 
 Licença MIT.

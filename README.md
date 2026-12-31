@@ -108,6 +108,21 @@ ela roda quando ele voltar. O segundo permite rodar sem você ter entrado na ses
 
 Se mover a pasta do projeto, rode `infra/systemd/instalar.sh` de novo.
 
+### Backup
+
+Ao fim de cada coleta agendada, o banco é copiado para `~/backups/hub_vagas`. Ficam as 30 cópias
+mais recentes. Para copiar na hora: `python infra/backup.py`.
+
+As cópias ficam no mesmo computador: protegem contra erro, mas **não contra defeito no disco**.
+Para usar outro destino, defina `BACKUP_DIR` no `.env`.
+
+Para restaurar, crie um banco vazio, confira os dados nele e só então troque `DB_NAME` no `.env`:
+
+```bash
+sudo -u postgres createdb --owner=hub_vagas hub_vagas_restaurado
+pg_restore -h localhost -U hub_vagas -d hub_vagas_restaurado --exit-on-error ARQUIVO.dump
+```
+
 ### Avisos
 
 O [Healthchecks.io](https://healthchecks.io) avisa por e-mail quando a coleta falha ou não roda,
@@ -172,6 +187,7 @@ infra/
   migrate.py         aplica as migrações
   migrations/        SQL das tabelas
   systemd/           agendamento diário
+  backup.py          cópia do banco
 docs/                requisitos, decisões e compliance
 ```
 

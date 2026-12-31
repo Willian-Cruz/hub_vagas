@@ -1,6 +1,9 @@
 # Modelo: instalar.sh troca @PROJETO@ pela pasta do projeto.
 [Unit]
 Description=Hub Vagas: coleta de vagas
+# O backup roda ao fim da coleta, tenha ela dado certo ou não.
+OnSuccess=hub-vagas-backup.service
+OnFailure=hub-vagas-backup.service
 
 [Service]
 Type=oneshot

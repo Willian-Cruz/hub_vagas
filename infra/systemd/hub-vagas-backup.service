@@ -1,0 +1,10 @@
+# Modelo: instalar.sh troca @PROJETO@ pela pasta do projeto.
+# Iniciado por hub-vagas.service, ao fim de cada coleta.
+[Unit]
+Description=Hub Vagas: backup do banco
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJETO@
+ExecStart=@PROJETO@/.venv/bin/python infra/backup.py
+TimeoutStartSec=1h

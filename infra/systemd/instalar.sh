@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instala e ativa a coleta diária no systemd do usuário atual. Pode ser repetido.
+# Instala e ativa a coleta diária, seguida de backup, no systemd do usuário atual. Pode ser repetido.
 set -eu
 pasta=$(cd "$(dirname "$0")" && pwd)
 projeto=$(cd "$pasta/../.." && pwd)
@@ -14,7 +14,9 @@ if [ ! -x "$projeto/.venv/bin/python" ] || [ ! -f "$projeto/.env" ]; then
 fi
 
 mkdir -p "$destino"
-sed "s|@PROJETO@|$projeto|g" "$pasta/hub-vagas.service" > "$destino/hub-vagas.service"
+for servico in hub-vagas.service hub-vagas-backup.service; do
+    sed "s|@PROJETO@|$projeto|g" "$pasta/$servico" > "$destino/$servico"
+done
 cp "$pasta/hub-vagas.timer" "$destino/hub-vagas.timer"
 systemctl --user daemon-reload
 systemctl --user enable --now hub-vagas.timer

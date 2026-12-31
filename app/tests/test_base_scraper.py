@@ -37,12 +37,12 @@ def test_percorre_termos_sem_repetir_vaga(portal, cliente, fonte):
     assert [(v.titulo, v.termo_busca) for v in resultado.vagas] == [
         ("Vaga 1", "a"), ("Vaga 2", "a"), ("Vaga 3", "b"),
     ]
-    assert portal.caminhos() == ["/a1", "/a2", "/b1", "/b2"]
+    assert portal.caminhos() == ["/a1", "/b1", "/a2", "/b2"]
     assert resultado.paginas == 4
 
 
 @pytest.mark.parametrize(
-    ("limite", "caminhos"), [(1, ["/a1"]), (2, ["/a1", "/b1"]), (3, ["/a1", "/a2", "/b1"])]
+    ("limite", "caminhos"), [(1, ["/a1"]), (2, ["/a1", "/b1"]), (3, ["/a1", "/b1", "/a2"])]
 )
 def test_limite_de_paginas_vale_para_a_fonte_inteira(portal, cliente, fonte, limite, caminhos):
     for termo in "ab":
@@ -58,8 +58,8 @@ def test_bloqueio_encerra_a_fonte_e_mantem_o_que_ja_veio(portal, cliente, fonte)
     portal.responder("/b1", pagina(2))
     resultado = fonte.coletar(cliente, 10)
     assert (resultado.status, resultado.retry_after) == (ScrapeStatus.BLOQUEADO, "60")
-    assert len(resultado.vagas) == 1
-    assert portal.caminhos() == ["/a1", "/a2"]
+    assert len(resultado.vagas) == 2
+    assert portal.caminhos() == ["/a1", "/b1", "/a2"]
 
 
 def test_captcha_com_status_200_e_bloqueio(portal, cliente, fonte):
@@ -102,3 +102,22 @@ def test_robots_que_proibe_tudo_e_nao_permitido(portal, cliente, fonte):
     portal.responder("/robots.txt", "User-agent: *\nDisallow: /")
     assert fonte.coletar(cliente, 10).status is ScrapeStatus.NAO_PERMITIDO
     assert portal.caminhos() == []
+
+
+def test_so_avanca_no_termo_em_que_todos_os_titulos_sao_do_tema(portal, cliente, fonte, monkeypatch):
+    def lista(*titulos):
+        return "".join(f'<li class="c"><a href="/v/{t}">{t}</a></li>' for t in titulos)
+
+    monkeypatch.setattr(fonte, "AVANCA_SO_NO_TEMA", True)
+    monkeypatch.setattr(fonte, "TERMOS_BUSCA", ("ciência de dados", "dados"))
+    monkeypatch.setattr(fonte, "_url", lambda termo, n: f"{portal.url}/{palavra(termo)}{n}")
+    portal.responder("/ciencia1", lista("CIENCIA DE DADOS Jr", "Ciência e Análise de Dados"))
+    portal.responder("/ciencia2", lista("Ciência de Dados Pleno", "Engenheiro Civil"))
+    portal.responder("/dados1", lista("Analista de Dados", "Vendedor"))
+    resultado = fonte.coletar(cliente, 10)
+    assert portal.caminhos() == ["/ciencia1", "/dados1", "/ciencia2"]
+    assert len(resultado.vagas) == 6  # nada é filtrado
+
+
+def palavra(termo):
+    return "ciencia" if "ci" in termo else "dados"

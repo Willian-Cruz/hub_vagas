@@ -1,6 +1,6 @@
 """Fluxo de coleta comum a todas as fontes."""
-import math
 from abc import ABC, abstractmethod
+from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -15,6 +15,7 @@ from app.scrapers.cliente import (
     parece_captcha,
 )
 from app.utils.logger import get_logger
+from app.utils.text_utils import palavras
 
 logger = get_logger(__name__)
 
@@ -48,6 +49,9 @@ class BaseScraper(ABC):
     CARD: str
     # Fontes com rolagem infinita têm uma página só por termo.
     PAGINADA = True
+    # Para portais que listam primeiro as vagas do termo e completam com resultados
+    # soltos: só abre a página seguinte se todos os títulos tiverem as palavras do termo.
+    AVANCA_SO_NO_TEMA = False
     MARCAS_SEM_RESULTADO = (
         "nenhuma vaga",
         "não encontramos vagas",
@@ -60,61 +64,58 @@ class BaseScraper(ABC):
 
     @classmethod
     def coletar(cls, cliente: ClienteColeta, max_paginas: int) -> ScrapeResult:
-        """Coleta até `max_paginas` no total, divididas entre os termos de busca."""
+        """Coleta até `max_paginas` no total.
+
+        Vai em rodadas: a página 1 de todos os termos, depois a 2 dos que
+        continuam. Assim nenhum termo consome o limite dos outros.
+        """
         vagas: dict[str, JobSchema] = {}
         erros: list[str] = []
         negados: list[str] = []
         paginas = 0
-        por_termo = math.ceil(max_paginas / len(cls.TERMOS_BUSCA)) if cls.PAGINADA else 1
+        links_por_termo: dict[str, set[str]] = {termo: set() for termo in cls.TERMOS_BUSCA}
+        fila = deque((termo, 1) for termo in cls.TERMOS_BUSCA)
 
         def resultado(status: ScrapeStatus, **extra) -> ScrapeResult:
             logger.info("%s: %s, %d vaga(s), %d página(s)", cls.SOURCE, status, len(vagas), paginas)
             return ScrapeResult(cls.SOURCE, status, list(vagas.values()), paginas, **extra)
 
-        portal_fora = False
-        for termo in cls.TERMOS_BUSCA:
-            if portal_fora:
-                break
-            links_do_termo: set[str] = set()
-            for numero in range(1, por_termo + 1):
-                if paginas >= max_paginas:
-                    break
-                try:
-                    html = cls._abrir(cliente, cls._url(termo, numero), max_paginas)
-                    paginas += 1
-                    da_pagina, invalidos, cards = cls.parsear(html, termo)
-                    if not cards:
-                        cls._exigir_sem_captcha(html, termo, numero)
-                except ColetaBloqueada as exc:
-                    logger.warning("%s bloqueou a coleta: %s", cls.SOURCE, exc)
-                    return resultado(
-                        ScrapeStatus.BLOQUEADO, erro=str(exc), retry_after=exc.retry_after
-                    )
-                except AcessoNaoPermitido as exc:
-                    logger.warning("%s: %s", cls.SOURCE, exc)
-                    negados.append(str(exc))
-                    break
-                except Exception as exc:
-                    logger.exception("%s: falha em '%s', página %d", cls.SOURCE, termo, numero)
-                    erros.append(f"'{termo}', página {numero}: {type(exc).__name__}: {exc}")
-                    # O cliente já repetiu a tentativa; insistir em outro termo só pesaria no portal.
-                    portal_fora = isinstance(exc, FalhaTemporaria)
-                    break
+        while fila and paginas < max_paginas:
+            termo, numero = fila.popleft()
+            try:
+                html = cls._abrir(cliente, cls._url(termo, numero), max_paginas)
+                paginas += 1
+                da_pagina, invalidos, cards = cls.parsear(html, termo)
+                if not cards:
+                    cls._exigir_sem_captcha(html, termo, numero)
+            except ColetaBloqueada as exc:
+                logger.warning("%s bloqueou a coleta: %s", cls.SOURCE, exc)
+                return resultado(
+                    ScrapeStatus.BLOQUEADO, erro=str(exc), retry_after=exc.retry_after
+                )
+            except AcessoNaoPermitido as exc:
+                logger.warning("%s: %s", cls.SOURCE, exc)
+                negados.append(str(exc))
+                continue
+            except Exception as exc:
+                logger.exception("%s: falha em '%s', página %d", cls.SOURCE, termo, numero)
+                erros.append(f"'{termo}', página {numero}: {type(exc).__name__}: {exc}")
+                if isinstance(exc, FalhaTemporaria):
+                    break  # o cliente já repetiu a tentativa; insistir só pesaria no portal
+                continue
 
-                if invalidos:
-                    erros.append(
-                        f"'{termo}', página {numero}: {invalidos} card(s) sem título ou link"
-                    )
-                if not cards and not links_do_termo and not cls._sem_resultados(html):
-                    erros.append(
-                        f"'{termo}', página {numero}: nenhum card '{cls.CARD}' na página"
-                    )
-                novos = {vaga.link for vaga in da_pagina} - links_do_termo
-                if not novos:
-                    break  # página vazia ou repetida: fim da lista
-                links_do_termo |= novos
-                for vaga in da_pagina:
-                    vagas.setdefault(vaga.link, vaga)
+            links_do_termo = links_por_termo[termo]
+            if invalidos:
+                erros.append(f"'{termo}', página {numero}: {invalidos} card(s) sem título ou link")
+            if not cards and not links_do_termo and not cls._sem_resultados(html):
+                erros.append(f"'{termo}', página {numero}: nenhum card '{cls.CARD}' na página")
+            novos = {vaga.link for vaga in da_pagina} - links_do_termo
+            links_do_termo |= novos
+            for vaga in da_pagina:
+                vagas.setdefault(vaga.link, vaga)
+            # Página vazia ou repetida é o fim da lista.
+            if novos and cls._vale_avancar(termo, da_pagina):
+                fila.append((termo, numero + 1))
 
         erro = "; ".join(erros + negados) or None
         if erro and vagas:
@@ -167,6 +168,12 @@ class BaseScraper(ABC):
     @abstractmethod
     def _ler_card(cls, card: Tag) -> dict:
         """Campos do JobSchema com o texto publicado; None no que o card não traz."""
+
+    @classmethod
+    def _vale_avancar(cls, termo: str, da_pagina: list[JobSchema]) -> bool:
+        if not cls.PAGINADA or not cls.AVANCA_SO_NO_TEMA:
+            return cls.PAGINADA
+        return all(palavras(termo) <= palavras(vaga.titulo) for vaga in da_pagina)
 
     @classmethod
     def _exigir_sem_captcha(cls, html: str, termo: str, numero: int) -> None:

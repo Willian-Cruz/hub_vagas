@@ -24,8 +24,8 @@ class InfoJobsScraper(BaseScraper):
 
     SOURCE = "InfoJobs"
     BASE_URL = "https://www.infojobs.com.br/"
-    # As vagas do termo vêm no início; o resto da página é resultado solto.
-    # Por isso, mais termos rendem mais do que mais páginas.
+    # As vagas do termo vêm no início; o resto da lista é resultado solto.
+    AVANCA_SO_NO_TEMA = True
     TERMOS_BUSCA = (
         "engenheiro de dados",
         "analista de dados",

@@ -22,7 +22,7 @@ class GupyScraper(BaseScraper):
     SOURCE = "Gupy"
     TERMOS_BUSCA = ("engenheiro de dados", "analista de dados", "analytics engineer")
     CARD = "a[href*='.gupy.io/jobs/']"
-    PAGINADA = False
+    PAGINAS_POR_TERMO = 1
     _LINK_DE_VAGA = re.compile(r"https?://[\w.-]+\.gupy\.io/jobs/(\d+)")
     _LOCAL = re.compile(r"(?i:remoto|remote|h[ií]brido|home office|presencial)|\b[A-Z]{2}\b")
     _MODALIDADE = re.compile(r"remoto|remote|h[ií]brido|home office|presencial", re.IGNORECASE)

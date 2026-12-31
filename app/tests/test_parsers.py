@@ -131,3 +131,13 @@ def test_gupy_le_card_e_link_solto():
 )
 def test_card_sem_titulo_ou_link_e_contado_como_invalido(fonte, html):
     assert SCRAPERS[fonte].parsear(html) == ([], 1, 1)
+
+
+def test_infojobs_abre_a_lista_de_hoje_no_lugar_da_pagina_2():
+    infojobs = SCRAPERS["InfoJobs"]
+    assert infojobs._url("analista de dados", 1) == (
+        "https://www.infojobs.com.br/empregos.aspx?palabra=analista%20de%20dados"
+    )
+    assert infojobs._url("analista de dados", 2) == (
+        "https://www.infojobs.com.br/vagas-de-emprego-analista+de+dados.aspx?Antiguedad=1"
+    )

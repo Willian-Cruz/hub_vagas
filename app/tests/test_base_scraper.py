@@ -123,3 +123,12 @@ def test_so_avanca_no_termo_em_que_todos_os_titulos_sao_do_tema(portal, cliente,
 
 def palavra(termo):
     return "ciencia" if "ci" in termo else "dados"
+
+
+def test_limite_de_paginas_por_termo(portal, cliente, fonte, monkeypatch):
+    monkeypatch.setattr(fonte, "PAGINAS_POR_TERMO", 2)
+    for termo in "ab":
+        for numero in range(1, 4):
+            portal.responder(f"/{termo}{numero}", pagina(f"{termo}{numero}"))
+    fonte.coletar(cliente, 10)
+    assert portal.caminhos() == ["/a1", "/b1", "/a2", "/b2"]

@@ -28,7 +28,7 @@ class VagasScraper(BaseScraper):
     BASE_URL = "https://www.vagas.com.br/"
     TERMOS_BUSCA = ("engenheiro-de-dados",)
     CARD = VAGAS_JOB_CARD
-    PAGINADA = False
+    PAGINAS_POR_TERMO = 1
     _ID_NO_LINK = re.compile(r"/vagas/v(\d+)")
 
     @classmethod

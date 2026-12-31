@@ -47,8 +47,8 @@ class BaseScraper(ABC):
     SCRAPER_VERSION = "2.0.0"
     TERMOS_BUSCA: tuple[str, ...]
     CARD: str
-    # Fontes com rolagem infinita têm uma página só por termo.
-    PAGINADA = True
+    # None: até o fim da lista. Fontes com rolagem infinita têm uma página só por termo.
+    PAGINAS_POR_TERMO: int | None = None
     # Para portais que listam primeiro as vagas do termo e completam com resultados
     # soltos: só abre a página seguinte se todos os títulos tiverem as palavras do termo.
     AVANCA_SO_NO_TEMA = False
@@ -118,7 +118,7 @@ class BaseScraper(ABC):
             for vaga in da_pagina:
                 vagas.setdefault(vaga.link, vaga)
             # Página vazia ou repetida é o fim da lista.
-            if novos and cls._vale_avancar(termo, da_pagina):
+            if novos and cls._vale_avancar(termo, numero, da_pagina):
                 fila.append((termo, numero + 1))
 
         erro = "; ".join(erros + negados) or None
@@ -174,10 +174,12 @@ class BaseScraper(ABC):
         """Campos do JobSchema com o texto publicado; None no que o card não traz."""
 
     @classmethod
-    def _vale_avancar(cls, termo: str, da_pagina: list[JobSchema]) -> bool:
-        if not cls.PAGINADA or not cls.AVANCA_SO_NO_TEMA:
-            return cls.PAGINADA
-        return all(palavras(termo) <= palavras(vaga.titulo) for vaga in da_pagina)
+    def _vale_avancar(cls, termo: str, numero: int, da_pagina: list[JobSchema]) -> bool:
+        if cls.PAGINAS_POR_TERMO and numero >= cls.PAGINAS_POR_TERMO:
+            return False
+        return not cls.AVANCA_SO_NO_TEMA or all(
+            palavras(termo) <= palavras(vaga.titulo) for vaga in da_pagina
+        )
 
     @classmethod
     def _exigir_sem_captcha(cls, html: str, termo: str, numero: int) -> None:

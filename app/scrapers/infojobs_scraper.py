@@ -1,6 +1,6 @@
 import copy
 import re
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, quote_plus, urljoin
 
 from bs4 import Tag
 
@@ -20,12 +20,18 @@ from app.utils.text_utils import texto_do_elemento, texto_ou_none
 
 
 class InfoJobsScraper(BaseScraper):
-    """InfoJobs: listagem paginada."""
+    """InfoJobs: a lista cresce ao rolar a tela, e o endereço ignora o número da página.
+
+    Por isso a "página 2" de um termo é a lista das vagas publicadas hoje, um
+    filtro do próprio site. Com coleta diária, ela alcança as vagas novas que
+    não couberam entre as 20 primeiras.
+    """
 
     SOURCE = "InfoJobs"
     BASE_URL = "https://www.infojobs.com.br/"
     # As vagas do termo vêm no início; o resto da lista é resultado solto.
     AVANCA_SO_NO_TEMA = True
+    PAGINAS_POR_TERMO = 2
     TERMOS_BUSCA = (
         "engenheiro de dados",
         "analista de dados",
@@ -38,8 +44,10 @@ class InfoJobsScraper(BaseScraper):
 
     @classmethod
     def _url(cls, termo: str, pagina: int) -> str:
-        # Sem ordenar por data: o portal aceita vagas com só uma das palavras do termo.
-        return f"{cls.BASE_URL}empregos.aspx?palabra={quote(termo)}&page={pagina}"
+        if pagina == 1:
+            # Sem ordenar por data: o portal aceita vagas com só uma das palavras do termo.
+            return f"{cls.BASE_URL}empregos.aspx?palabra={quote(termo)}"
+        return f"{cls.BASE_URL}vagas-de-emprego-{quote_plus(termo)}.aspx?Antiguedad=1"
 
     @classmethod
     def _ler_card(cls, card: Tag) -> dict:

@@ -30,10 +30,8 @@ class InfoJobsScraper(BaseScraper):
 
     @classmethod
     def _url(cls, termo: str, pagina: int) -> str:
-        return (
-            f"{cls.BASE_URL}empregos.aspx?palabra={quote(termo)}&page={pagina}"
-            "&campo=griddate&orden=desc"
-        )
+        # Sem ordenar por data: o portal aceita vagas com só uma das palavras do termo.
+        return f"{cls.BASE_URL}empregos.aspx?palabra={quote(termo)}&page={pagina}"
 
     @classmethod
     def _ler_card(cls, card: Tag) -> dict:

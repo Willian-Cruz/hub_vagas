@@ -1,25 +1,25 @@
-# Kilo working directory
+# Pasta de trabalho do Kilo
 .kilo/
 
-# Python cache
+# Cache do Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 
-# Virtual environments
+# Ambientes virtuais
 .venv/
 venv/
 
-# IDEs
+# Editores e IDEs
 .vscode/
 .idea/
 
-# OS files
+# Arquivos do sistema operacional
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Logs and temp
+# Logs e temporários
 *.log
 *.log.*
 logs/
@@ -27,12 +27,12 @@ logs/
 *.bak
 *.swp
 
-# Test artifacts
+# Arquivos gerados pelos testes
 .pytest_cache/
 .coverage
 htmlcov/
 
-# Debug
+# Depuração
 debug_*.html
 debug_*.png
 *.patch

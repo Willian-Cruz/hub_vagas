@@ -24,7 +24,15 @@ class InfoJobsScraper(BaseScraper):
 
     SOURCE = "InfoJobs"
     BASE_URL = "https://www.infojobs.com.br/"
-    TERMOS_BUSCA = ("engenheiro de dados",)
+    # As vagas do termo vêm no início; o resto da página é resultado solto.
+    # Por isso, mais termos rendem mais do que mais páginas.
+    TERMOS_BUSCA = (
+        "engenheiro de dados",
+        "analista de dados",
+        "cientista de dados",
+        "analytics engineer",
+        "data engineer",
+    )
     CARD = INFOJOBS_JOB_CARD
     _ID_NO_LINK = re.compile(r"__(\d+)\.aspx")
 

@@ -91,13 +91,19 @@ def test_falha_no_aviso_nao_interrompe_nem_expoe_o_webhook(monkeypatch, caplog):
 
 @pytest.fixture
 def sinais(monkeypatch):
-    """Sinais recebidos por um Healthchecks.io falso, que responde com os status da fila."""
+    """Sinais recebidos por um Healthchecks.io falso.
+
+    Cada item da fila é o status da resposta ou o erro de rede a levantar.
+    """
     recebidos, fila = [], []
 
     def post(url, data, timeout):
         recebidos.append((url, data.decode()))
+        item = fila.pop(0) if fila else 200
+        if isinstance(item, Exception):
+            raise item
         resposta = requests.Response()
-        resposta.status_code = fila.pop(0) if fila else 200
+        resposta.status_code = item
         resposta.url = url
         return resposta
 
@@ -117,14 +123,29 @@ def test_sinal_de_sucesso_e_de_falha(sinais):
     ]
 
 
-def test_sinal_tem_novas_tentativas_e_nao_expoe_o_endereco(sinais, caplog):
-    sinais.fila[:] = [500, 200]
+def test_sinal_insiste_por_minutos_ate_a_rede_voltar(sinais, monkeypatch):
+    esperas = []
+    monkeypatch.setattr(notifier.time, "sleep", esperas.append)
+    # Caso real: o computador acordou e a rede ainda não tinha voltado.
+    sinais.fila[:] = [requests.ReadTimeout(), *[requests.ConnectionError()] * 7, 200]
     assert notifier.sinalizar(True, "x") is True
-    sinais.fila[:] = [500, 500, 500]
+    assert len(sinais.recebidos) == 9
+    assert sum(esperas) >= 4 * 60
+
+
+def test_sinal_desiste_depois_das_tentativas_e_nao_expoe_o_endereco(sinais, caplog):
+    sinais.fila[:] = [requests.ConnectionError("https://hc.exemplo/segredo")] * 20
     with caplog.at_level(logging.WARNING, logger="app"):
         assert notifier.sinalizar(True, "x") is False
-    assert len(sinais.recebidos) == 5
+    assert len(sinais.recebidos) == len(notifier.ESPERAS_DO_SINAL) + 1
     assert "segredo" not in caplog.text
+
+
+@pytest.mark.parametrize(("status", "tentativas"), [(404, 1), (429, 2), (503, 2)])
+def test_sinal_so_desiste_na_hora_se_o_endereco_for_recusado(sinais, status, tentativas):
+    sinais.fila[:] = [status, 200]
+    assert notifier.sinalizar(True, "x") is (tentativas == 2)
+    assert len(sinais.recebidos) == tentativas
 
 
 def test_sem_endereco_nao_envia_sinal(monkeypatch):

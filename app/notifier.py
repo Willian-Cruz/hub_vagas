@@ -21,27 +21,40 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 LIMITE_DO_DISCORD = 2000
-TENTATIVAS_DO_SINAL = 3
+# Esperas entre as tentativas do sinal, em segundos: somam cerca de 4 minutos. O sleep não conta o
+# tempo suspenso, então a rede tem esse prazo para voltar depois que o computador acorda.
+ESPERAS_DO_SINAL = (2, 4, 8, 16, 32, 60, 60, 60)
 
 
 def sinalizar(sucesso: bool, resumo: str) -> bool:
-    """Envia o resultado ao Healthchecks.io. Devolve True se ele recebeu."""
+    """Envia o resultado ao Healthchecks.io. Devolve True se ele recebeu.
+
+    Sem rede, insiste por alguns minutos: o computador pode ter acabado de acordar.
+    """
     endereco = os.getenv("HEALTHCHECK_URL", "").strip().rstrip("/")
     if not endereco:
         return False
     if not sucesso:
         endereco += "/fail"
-    for tentativa in range(1, TENTATIVAS_DO_SINAL + 1):
+    esperas = iter(ESPERAS_DO_SINAL)
+    while True:
         try:
             requests.post(endereco, data=resumo.encode(), timeout=10).raise_for_status()
         except requests.RequestException as exc:
             # Só o tipo: a mensagem traz o endereço, que é secreto.
             logger.warning("Sinal não enviado ao Healthchecks.io: %s", type(exc).__name__)
-            if tentativa < TENTATIVAS_DO_SINAL:
-                time.sleep(2**tentativa)
+            espera = next(esperas, None)
+            if espera is None or _endereco_recusado(exc):
+                return False
+            time.sleep(espera)
         else:
             return True
-    return False
+
+
+def _endereco_recusado(exc: requests.RequestException) -> bool:
+    """Resposta 4xx, fora a 429, indica endereço errado: insistir não adianta."""
+    resposta = exc.response
+    return resposta is not None and 400 <= resposta.status_code < 500 and resposta.status_code != 429
 
 
 def notificar(assunto: str, corpo: str) -> bool:

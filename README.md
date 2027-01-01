@@ -134,6 +134,9 @@ mesmo com o computador desligado.
 
 O serviço recebe só o resumo: status, fonte, número de vagas e erro.
 
+Se o envio falhar, ele é repetido por cerca de 4 minutos, para a rede ter tempo de voltar depois
+de uma suspensão. Nesse caso, o backup começa só depois das tentativas.
+
 ### Quando um portal bloqueia
 
 Com resposta 403, 429 ou CAPTCHA, a coleta daquela fonte para na hora. Ela só volta a ser

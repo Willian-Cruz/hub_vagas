@@ -40,6 +40,13 @@ pytest
 
 Os testes com banco exigem `HUB_VAGAS_TEST_DATABASE_URL` (veja o README).
 
+O CI também procura segredos. Um exemplo de senha já conhecido, como o do README, reprova se mudar
+de linha. O comando abaixo atualiza `.secrets.baseline`; inclua o arquivo no commit:
+
+```bash
+git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+```
+
 ### 2.4 Commit
 
 Use mensagens de commit no formato convencional:

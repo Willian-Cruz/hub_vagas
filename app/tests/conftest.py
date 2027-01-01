@@ -108,7 +108,7 @@ def engine_de_teste():
 def banco_vazio(engine_de_teste):
     """Banco sem nenhuma migração aplicada."""
     with engine_de_teste.begin() as conexao:
-        conexao.execute(text("DROP SCHEMA IF EXISTS raw CASCADE"))
+        conexao.execute(text("DROP SCHEMA IF EXISTS raw, tratada CASCADE"))
         conexao.execute(text("DROP TABLE IF EXISTS public.schema_migrations"))
     return engine_de_teste
 

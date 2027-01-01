@@ -1,6 +1,6 @@
 # Dicionário de dados
 
-Definição oficial: `infra/migrations/001_raw.sql`.
+Definição oficial: `infra/migrations/`.
 
 ## raw.vagas
 
@@ -60,3 +60,23 @@ Uma linha por fonte em cada coleta.
 | `nao_permitido` | O `robots.txt` proíbe o acesso |
 | `pulada` | Não foi acessada por bloqueio anterior |
 | `reativada` | Liberada manualmente |
+
+## tratada.vagas
+
+Uma linha por vaga, calculada da raw na hora da consulta (view). As regras e os motivos estão na
+[decisão 0004](../decisions/0004-camada-tratada.md).
+
+| Coluna | Tipo | Conteúdo |
+|---|---|---|
+| `fonte`, `chave` | TEXT | Identificam a vaga. `chave` é o `id_externo` ou, sem ele, o `link` |
+| `link`, `titulo`, `empresa`, `localizacao` | TEXT | Da visita mais recente, como o portal publicou |
+| `do_tema` | BOOLEAN | O título contém um termo de dados |
+| `publicada_em` | DATE | Só InfoJobs; NULL nas outras fontes |
+| `primeira_vez_vista`, `ultima_vez_vista` | TIMESTAMPTZ | Primeira e última coleta com a vaga |
+| `coletas_em_que_apareceu` | BIGINT | Número de coletas com a vaga |
+| `na_ultima_coleta` | BOOLEAN | Vista na última coleta completa da fonte, ou depois |
+| `dias_sem_ver` | INTEGER | Dias entre a última vez vista e a última coleta completa da fonte |
+
+Coleta completa é a de status `sucesso` ou `vazio`. Se a fonte nunca teve uma, `na_ultima_coleta` e
+`dias_sem_ver` são NULL. **Uma vaga não vista há dias não está necessariamente encerrada:** o InfoJobs
+mostra só as 20 primeiras de cada termo.

@@ -1,6 +1,7 @@
 # Requisitos para as próximas camadas
 
-As camadas Bronze, Silver e Gold (dbt) foram removidas na Fase 1. Hoje existe só a raw.
+As camadas Bronze, Silver e Gold (dbt) foram removidas na Fase 1. A raw e a
+`tratada.vagas` ([decisão 0004](decisions/0004-camada-tratada.md)) já existem.
 Este documento guarda as regras de negócio que valiam nelas e os erros que não podem voltar.
 Cada camada nova deve ter plano próprio e partir daqui.
 
@@ -136,7 +137,7 @@ A Catho não informa o ano: usar o mais recente que não fique no futuro. Guarda
 - Entre coletas: `fonte` + `id_externo`; sem ele, `fonte` + `link`.
 - Republicada com outro ID: `fonte` + título + empresa + localização, sem acentos nem maiúsculas. Sem empresa ou sem localização, não juntar.
 - A mesma vaga em dois portais conta duas vezes.
-- Encerramento: mostrar "não vista há X dias", sem afirmar que a vaga encerrou, porque o InfoJobs só lista as 20 primeiras de cada termo. O valor de X será definido no plano da camada.
+- Encerramento: mostrar "não vista há X dias", sem afirmar que a vaga encerrou, porque o InfoJobs só lista as 20 primeiras de cada termo. Feito em `tratada.vagas`: X é `dias_sem_ver`.
 - Contar os dias até a última coleta **bem-sucedida da mesma fonte**. A regra antiga (`ativa`: vista em 3 dias) usava a última coleta de qualquer fonte, e um bloqueio em um portal tornava suas vagas inativas.
 
 ### Relevância

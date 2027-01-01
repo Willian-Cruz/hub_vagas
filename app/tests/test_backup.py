@@ -56,9 +56,11 @@ def test_copia_restaura_os_mesmos_dados(banco, tmp_path, monkeypatch, sinais):
     assert stat.S_IMODE(copia.stat().st_mode) == 0o600
 
     with banco.begin() as conexao:
-        conexao.execute(text("DROP SCHEMA raw CASCADE"))
+        conexao.execute(text("DROP SCHEMA raw, tratada CASCADE"))
         conexao.execute(text("DROP TABLE public.schema_migrations"))
     destino = endereco.replace("+psycopg", "")
     subprocess.run(["pg_restore", "--exit-on-error", f"--dbname={destino}", str(copia)], check=True)
     with banco.connect() as conexao:
-        assert conexao.execute(text("SELECT titulo FROM raw.vagas")).scalars().all() == ["Ação"]
+        for tabela in ("raw.vagas", "tratada.vagas"):
+            titulos = conexao.execute(text(f"SELECT titulo FROM {tabela}")).scalars().all()
+            assert titulos == ["Ação"]

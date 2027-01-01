@@ -1,7 +1,8 @@
 # Arquitetura
 
-Hoje o projeto tem só a camada raw. O motivo está em
-[docs/decisions/0003-recomecar-pela-raw.md](docs/decisions/0003-recomecar-pela-raw.md).
+O projeto tem duas camadas: a raw guarda cada visita como o portal publicou, e a tratada mostra uma
+linha por vaga. Os motivos estão nas decisões [0003](docs/decisions/0003-recomecar-pela-raw.md) e
+[0004](docs/decisions/0004-camada-tratada.md).
 
 | Parte | Arquivo | Responsabilidade |
 |---|---|---|
@@ -13,7 +14,7 @@ Hoje o projeto tem só a camada raw. O motivo está em
 | Portais | `app/scrapers/*_scraper.py` | Endereço e leitura do card |
 | Gravação | `app/repositories/raw_repository.py` | Gravar execução e vagas em uma transação |
 | Avisos | `app/notifier.py` | Informar o resultado ao Healthchecks.io e, se configurado, por Discord ou e-mail |
-| Tabelas | `infra/migrations/` | Única definição do banco |
+| Tabelas e views | `infra/migrations/` | Única definição do banco, inclusive das regras da camada tratada |
 | Agendamento | `infra/systemd/` | Coleta diária às 21:00, seguida do backup |
 | Backup | `infra/backup.py` | Copiar o banco e manter as 30 cópias mais recentes |
 | CI | `.github/workflows/tests.yml` | Lint, testes, segredos e vulnerabilidades |
@@ -25,6 +26,7 @@ Hoje o projeto tem só a camada raw. O motivo está em
 3. Cada fonte é gravada assim que termina. A falha de uma não afeta as outras.
 4. Um bloqueio é registrado, nunca contornado.
 5. Migração aplicada não muda. Toda alteração é um arquivo novo.
+6. A camada tratada só lê a raw. Nenhuma vaga é dada como encerrada: mostra-se há quantos dias não é vista.
 
 ## Incluir um portal
 

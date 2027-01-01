@@ -96,7 +96,9 @@ def cliente(esperas):
 def engine_de_teste():
     url = os.getenv("HUB_VAGAS_TEST_DATABASE_URL")
     if not url:
-        pytest.skip("defina HUB_VAGAS_TEST_DATABASE_URL com um banco só para testes")
+        # No CI, teste pulado esconderia um problema.
+        pular = pytest.fail if os.getenv("CI") else pytest.skip
+        pular("defina HUB_VAGAS_TEST_DATABASE_URL com um banco só para testes")
     engine = create_engine(url)
     yield engine
     engine.dispose()

@@ -196,7 +196,7 @@ docs/                requisitos, decisões e compliance
 
 ## Situação
 
-- O CI está desligado até ser refeito.
+- O CI roda lint, testes e verificações de segurança a cada envio à `main`, em cada pull request e toda segunda-feira.
 - InfoJobs foi testado no portal real. Vagas.com, Catho e Gupy, só com HTML salvo ou de exemplo.
 - Sem `HEALTHCHECK_URL` nem outro canal de aviso, os problemas ficam só no log e em `raw.execucoes`.
 

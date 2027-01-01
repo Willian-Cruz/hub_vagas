@@ -1,4 +1,6 @@
 """Fontes que dependem de JavaScript, com o Chromium real e um portal falso local."""
+import os
+
 import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
@@ -30,7 +32,9 @@ def chromium():
         with sync_playwright() as playwright:
             playwright.chromium.launch(headless=True).close()
     except PlaywrightError:
-        pytest.skip("Chromium ausente: rode playwright install chromium")
+        # No CI, teste pulado esconderia um problema.
+        pular = pytest.fail if os.getenv("CI") else pytest.skip
+        pular("Chromium ausente: rode playwright install chromium")
 
 
 @pytest.fixture

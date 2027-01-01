@@ -10,6 +10,7 @@ e este projeto adota versionamento semântico ([SemVer](https://semver.org/)).
 ## [Não lançado]
 
 ### Adicionado
+- Camada tratada: `tratada.vagas`, com uma linha por vaga, primeira e última vez vista, dias sem ver e tema.
 - Coleta diária às 21:00 pelo systemd do usuário, que recupera a execução perdida com o computador suspenso.
 - Aviso de falha e de coleta que não rodou pelo Healthchecks.io, com envio repetido por cerca de 4 minutos.
 - Backup do banco ao fim de cada coleta agendada, com as 30 cópias mais recentes.

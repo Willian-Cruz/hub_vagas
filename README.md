@@ -1,9 +1,9 @@
 # Hub Vagas
 
-Coleta vagas de Dados e Tecnologia em portais brasileiros e grava o dado bruto no PostgreSQL.
+Coleta vagas de Dados e Tecnologia em portais brasileiros e acompanha cada uma ao longo do tempo, no PostgreSQL.
 
-O projeto está sendo refeito por etapas. Hoje existe só a camada **raw**. As próximas camadas
-serão criadas uma a uma, a partir de [docs/requisitos_camadas.md](docs/requisitos_camadas.md).
+O projeto está sendo refeito por etapas. Hoje existem a camada **raw**, com o dado bruto, e a
+**tratada**, com uma linha por vaga. O resto será criado aos poucos, a partir de [docs/requisitos_camadas.md](docs/requisitos_camadas.md).
 
 ## Como funciona
 
@@ -12,10 +12,12 @@ flowchart LR
     A[Portais<br/>Vagas.com · InfoJobs · Catho · Gupy] --> B[Cliente de coleta<br/>robots.txt · intervalo · bloqueio]
     B --> C[Scrapers<br/>um por portal]
     C --> D[(raw.vagas<br/>raw.execucoes)]
+    D --> E[tratada.vagas<br/>uma linha por vaga]
 ```
 
 - `raw.vagas`: uma linha por vaga **por coleta**, com os textos como o portal publicou e o HTML do card.
 - `raw.execucoes`: resultado de cada fonte em cada coleta.
+- `tratada.vagas`: uma linha por vaga, com a primeira e a última vez em que foi vista. É uma view: está sempre atualizada.
 
 As colunas estão em [docs/data_dictionary/data_dictionary.md](docs/data_dictionary/data_dictionary.md).
 
@@ -154,9 +156,13 @@ python app/main.py --reativar InfoJobs
 SELECT iniciado_em, fonte, status, paginas, vagas, erro
 FROM raw.execucoes ORDER BY iniciado_em DESC LIMIT 20;
 
--- Versão mais recente de cada vaga
-SELECT DISTINCT ON (fonte, link) fonte, titulo, empresa, localizacao, salario, data_publicacao
-FROM raw.vagas ORDER BY fonte, link, coletado_em DESC;
+-- Vagas de dados que apareceram na última coleta
+SELECT titulo, empresa, localizacao, publicada_em, link
+FROM tratada.vagas WHERE do_tema AND na_ultima_coleta ORDER BY publicada_em DESC;
+
+-- Vagas de dados não vistas há 7 dias ou mais (não quer dizer que encerraram)
+SELECT titulo, empresa, ultima_vez_vista, dias_sem_ver
+FROM tratada.vagas WHERE do_tema AND dias_sem_ver >= 7 ORDER BY dias_sem_ver;
 ```
 
 ## Testes

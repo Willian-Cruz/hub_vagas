@@ -55,7 +55,8 @@ docs(M07): adicionar CONTRIBUTING.md
 - Abra o PR contra a branch `main`.
 - Descreva o que foi alterado e por quê.
 - Vincule issues relacionadas, se houver.
-- Aguarde a aprovação dos checks do CI antes de fazer merge.
+- Aguarde a aprovação dos checks do CI antes de fazer merge. A `main` não aceita envio direto
+  ([regras](./docs/operations/branch-protection.md)).
 
 ---
 

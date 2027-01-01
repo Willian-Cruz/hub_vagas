@@ -9,7 +9,17 @@ e este projeto adota versionamento semântico ([SemVer](https://semver.org/)).
 
 ## [Não lançado]
 
+### Adicionado
+- Coleta diária às 21:00 pelo systemd do usuário, que recupera a execução perdida com o computador suspenso.
+- Aviso de falha e de coleta que não rodou pelo Healthchecks.io, com envio repetido por cerca de 4 minutos.
+- Backup do banco ao fim de cada coleta agendada, com as 30 cópias mais recentes.
+- Resultado de cada página no log.
+
 ### Alterado
+- InfoJobs: cinco termos de busca, por relevância. A segunda página de um termo são as vagas publicadas
+  hoje, e só é aberta se o termo ainda trouxer vagas do tema.
+- CI refeito sem dbt: lint, testes com PostgreSQL e Chromium, busca de segredos e vulnerabilidades.
+- A `main` só muda por pull request com o CI aprovado.
 - A raw passa a gravar cada campo em TEXT, com o HTML do card, uma linha por visita.
 - Um cliente único acessa os portais: robô identificado, `robots.txt`, intervalo e parada em bloqueio.
 - Nenhuma fonte é coletada sem estar em `FONTES_ATIVAS`.
@@ -19,6 +29,10 @@ e este projeto adota versionamento semântico ([SemVer](https://semver.org/)).
 - dbt, Bronze, Silver, Gold, exportação para Excel, agendador interno e scripts do Windows.
 - Coleta da página de detalhe do Vagas.com, que nunca funcionou.
 - Documentos que descreviam só a arquitetura antiga.
+
+### Corrigido
+- InfoJobs: um parâmetro do endereço limitava a busca a estágios.
+- `filelock`, usado só no desenvolvimento, atualizado por vulnerabilidades conhecidas.
 
 ---
 

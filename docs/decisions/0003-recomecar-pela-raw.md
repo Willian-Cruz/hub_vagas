@@ -20,6 +20,7 @@ vagas fora do tema. Os dados anteriores já tinham sido excluídos.
 ## Consequências
 
 - Um erro de interpretação não perde dado: basta reprocessar a raw.
-- É possível saber por quanto tempo a vaga ficou no ar.
+- Dá para saber a primeira e a última vez em que a vaga foi vista, não quando ela saiu do ar: o InfoJobs
+  mostra só as 20 primeiras de cada termo, e sumir da lista não prova encerramento (revisto em 01/01/2027).
 - A tabela cresce a cada coleta. Contar linhas dela não é contar vagas.
 - Datas relativas ("Há 7 dias") dependem de `coletado_em` para serem resolvidas.

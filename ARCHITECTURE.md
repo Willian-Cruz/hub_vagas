@@ -5,14 +5,18 @@ Hoje o projeto tem só a camada raw. O motivo está em
 
 | Parte | Arquivo | Responsabilidade |
 |---|---|---|
-| Entrada | `app/main.py` | Coletar ou reativar uma fonte; código de saída |
+| Entrada | `app/main.py` | Coletar, reativar uma fonte ou testar o aviso; código de saída |
 | Orquestração | `app/services/pipeline_service.py` | Uma coleta por vez, uma fonte após a outra, aviso de problemas |
 | Bloqueio | `app/services/bloqueio_service.py` | Decidir se a fonte pode ser acessada |
 | Acesso | `app/scrapers/cliente.py` | Único caminho até os portais: identificação, `robots.txt`, intervalo e novas tentativas |
 | Fluxo | `app/scrapers/base_scraper.py` | Percorrer termos e páginas e definir o status |
 | Portais | `app/scrapers/*_scraper.py` | Endereço e leitura do card |
 | Gravação | `app/repositories/raw_repository.py` | Gravar execução e vagas em uma transação |
+| Avisos | `app/notifier.py` | Informar o resultado ao Healthchecks.io e, se configurado, por Discord ou e-mail |
 | Tabelas | `infra/migrations/` | Única definição do banco |
+| Agendamento | `infra/systemd/` | Coleta diária às 21:00, seguida do backup |
+| Backup | `infra/backup.py` | Copiar o banco e manter as 30 cópias mais recentes |
+| CI | `.github/workflows/tests.yml` | Lint, testes, segredos e vulnerabilidades |
 
 ## Regras
 

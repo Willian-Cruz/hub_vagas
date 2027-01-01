@@ -126,8 +126,8 @@ Os textos relativos são resolvidos a partir de `coletado_em`, no fuso de São P
 | InfoJobs | "2026/10/30 10:59:00" |
 | Catho | "Publicada Hoje", "Publicada Ontem", "Publicada em 26/10", "Atualizada Hoje" |
 
-No InfoJobs, a hora parece vir em relógio de 12 horas sem AM/PM: nas coletas de 31/12/2026, todas ficaram
-entre 01h e 11h. Usar só a data até confirmar.
+No InfoJobs, a hora parece vir em relógio de 12 horas sem AM/PM: nas coletas até 01/01/2027, todas
+ficaram entre 01h e 12h. Usar só a data até confirmar.
 
 A Catho não informa o ano: usar o mais recente que não fique no futuro. Guardar a precisão (hora, dia ou estimada).
 
@@ -136,7 +136,8 @@ A Catho não informa o ano: usar o mais recente que não fique no futuro. Guarda
 - Entre coletas: `fonte` + `id_externo`; sem ele, `fonte` + `link`.
 - Republicada com outro ID: `fonte` + título + empresa + localização, sem acentos nem maiúsculas. Sem empresa ou sem localização, não juntar.
 - A mesma vaga em dois portais conta duas vezes.
-- `ativa`: vista nos 3 dias anteriores à última coleta **bem-sucedida da mesma fonte**. A regra antiga usava a última coleta de qualquer fonte, e um bloqueio em um portal tornava suas vagas inativas.
+- Encerramento: mostrar "não vista há X dias", sem afirmar que a vaga encerrou, porque o InfoJobs só lista as 20 primeiras de cada termo. O valor de X será definido no plano da camada.
+- Contar os dias até a última coleta **bem-sucedida da mesma fonte**. A regra antiga (`ativa`: vista em 3 dias) usava a última coleta de qualquer fonte, e um bloqueio em um portal tornava suas vagas inativas.
 
 ### Relevância
 

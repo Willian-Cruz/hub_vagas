@@ -1,9 +1,9 @@
 [Unit]
-Description=Hub Vagas: coleta diária às 06:00 de São Paulo
+Description=Hub Vagas: coleta diária às 21:00 de São Paulo
 
 [Timer]
-OnCalendar=*-*-* 06:00:00 America/Sao_Paulo
-# Se o computador estava desligado às 06:00, roda quando ele voltar.
+OnCalendar=*-*-* 21:00:00 America/Sao_Paulo
+# Se o computador estava desligado às 21:00, roda quando ele voltar.
 Persistent=true
 
 [Install]

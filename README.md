@@ -96,7 +96,7 @@ infra/systemd/instalar.sh
 loginctl enable-linger
 ```
 
-O primeiro comando agenda a coleta para as 06:00 de São Paulo. Se o computador estiver desligado,
+O primeiro comando agenda a coleta para as 21:00 de São Paulo. Se o computador estiver desligado,
 ela roda quando ele voltar. O segundo permite rodar sem você ter entrado na sessão.
 
 | Para | Comando |
@@ -128,7 +128,7 @@ pg_restore -h localhost -U hub_vagas -d hub_vagas_restaurado --exit-on-error ARQ
 O [Healthchecks.io](https://healthchecks.io) avisa por e-mail quando a coleta falha ou não roda,
 mesmo com o computador desligado.
 
-1. Crie um *check* com horário `0 6 * * *`, fuso `America/Sao_Paulo` e tolerância de 3 horas.
+1. Crie um *check* com horário `0 21 * * *`, fuso `America/Sao_Paulo` e tolerância de 3 horas.
 2. Copie a *ping URL* para `HEALTHCHECK_URL`, no `.env`. Ela é secreta.
 3. Teste: `python app/main.py --testar-aviso`
 

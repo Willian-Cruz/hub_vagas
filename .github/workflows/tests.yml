@@ -82,10 +82,12 @@ jobs:
       - name: Instalar o Chromium
         run: playwright install --with-deps chromium
       # O pg_dump precisa ser da mesma versão do servidor, ou mais novo.
+      # A máquina já traz o 16: o PATH garante que pg_dump e pg_restore sejam os do 18.
       - name: Instalar o cliente do PostgreSQL 18
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       # Com a variável CI, que o GitHub define, falta de banco ou de Chromium reprova em vez de pular.
       - name: Testes unitários, de integração e de navegador
         run: pytest -q -rs
